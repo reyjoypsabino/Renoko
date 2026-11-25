@@ -44,12 +44,9 @@ export function TodayScreen() {
       title="Today"
       subtitle={todayLabel()}
       toolbar={
-        <>
-          <ProfileChip
-            name={sampleProfile.name}
-            initial={sampleProfile.initial}
-            onPress={() => router.push('/profile')}
-          />
+        <ProfileChip name={sampleProfile.name} initial={sampleProfile.initial} onPress={() => router.push('/profile')} />
+      }
+      actions={
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Display settings"
@@ -57,7 +54,6 @@ export function TodayScreen() {
             style={styles.iconButton}>
             <Icon name="sun" size={24} color="primary" />
           </Pressable>
-        </>
       }>
       {next && (
         <NextDoseCard

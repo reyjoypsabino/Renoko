@@ -1,6 +1,6 @@
 import type { BottomTabBarProps } from 'expo-router/js-tabs';
-import { Pressable, StyleSheet, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
+import { type EdgeInsets, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAppTheme } from '@/theme/theme-provider';
 
@@ -15,11 +15,68 @@ export const tabIcons: Record<string, IconName> = {
   help: 'lifebuoy',
 };
 
-/** Height the floating bar takes from the bottom of a screen, for scroll padding. */
-export const TAB_BAR_SPACE = 64 + 16;
+const FLOATING_BAR = 64 + 16;
 
-/** Figma "Navigation/Tab bar": floating pill, selected tab gets a primary-container indicator. */
-export function TabBar({ state, descriptors, navigateToTab }: BottomTabBarProps) {
+/**
+ * Space a tab screen must leave at the bottom. iOS: the bar floats over content.
+ * Android: the navigation bar is docked and already takes its own space (and the inset).
+ */
+export function tabBarBottomSpace(insets: EdgeInsets) {
+  return Platform.OS === 'android' ? 0 : FLOATING_BAR + insets.bottom;
+}
+
+export function TabBar(props: BottomTabBarProps) {
+  return Platform.OS === 'android' ? <NavigationBar {...props} /> : <FloatingTabBar {...props} />;
+}
+
+/** Figma Android "tabs": Material 3 navigation bar, docked, with an active-indicator pill. */
+function NavigationBar({ state, descriptors, navigateToTab }: BottomTabBarProps) {
+  const { colors, radius } = useAppTheme();
+  const insets = useSafeAreaInsets();
+
+  return (
+    <View
+      accessibilityRole="tablist"
+      style={[
+        styles.navBar,
+        { backgroundColor: colors.surface, borderTopColor: colors.divider, paddingBottom: insets.bottom },
+      ]}>
+      {state.routes.map((route, index) => {
+        const focused = state.index === index;
+        const label = descriptors[route.key].options.title ?? route.name;
+        return (
+          <Pressable
+            key={route.key}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: focused }}
+            accessibilityLabel={label}
+            onPress={() => navigateToTab(route.key)}
+            android_ripple={{ color: colors.primaryContainer, borderless: true, radius: 40 }}
+            style={styles.navItem}>
+            <View
+              style={[
+                styles.indicator,
+                { borderRadius: radius.full, backgroundColor: focused ? colors.primaryContainer : 'transparent' },
+              ]}>
+              <Icon name={tabIcons[route.name] ?? 'chevron-right'} size={24} color={focused ? 'onPrimaryContainer' : 'onSurfaceVariant'} />
+            </View>
+            <AppText
+              variant="label"
+              weight={focused ? 'semibold' : 'regular'}
+              color={focused ? 'onSurface' : 'onSurfaceVariant'}
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.3}>
+              {label}
+            </AppText>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+/** Figma iOS "tabs": floating pill, selected tab gets a primary-container indicator. */
+function FloatingTabBar({ state, descriptors, navigateToTab }: BottomTabBarProps) {
   const { colors, radius, spacing } = useAppTheme();
   const insets = useSafeAreaInsets();
 
@@ -40,8 +97,7 @@ export function TabBar({ state, descriptors, navigateToTab }: BottomTabBarProps)
         ]}>
         {state.routes.map((route, index) => {
           const focused = state.index === index;
-          const { options } = descriptors[route.key];
-          const label = options.title ?? route.name;
+          const label = descriptors[route.key].options.title ?? route.name;
           const isHelp = route.name === 'help';
 
           return (
@@ -51,11 +107,7 @@ export function TabBar({ state, descriptors, navigateToTab }: BottomTabBarProps)
               accessibilityState={{ selected: focused }}
               accessibilityLabel={label}
               onPress={() => navigateToTab(route.key)}
-              style={[
-                styles.tab,
-                { borderRadius: radius.full },
-                focused && { backgroundColor: colors.primaryContainer },
-              ]}>
+              style={[styles.tab, { borderRadius: radius.full }, focused && { backgroundColor: colors.primaryContainer }]}>
               <Icon
                 name={tabIcons[route.name] ?? 'chevron-right'}
                 size={24}
@@ -78,6 +130,9 @@ export function TabBar({ state, descriptors, navigateToTab }: BottomTabBarProps)
 }
 
 const styles = StyleSheet.create({
+  navBar: { flexDirection: 'row', borderTopWidth: 1, paddingTop: 12, minHeight: 80 },
+  navItem: { flex: 1, alignItems: 'center', gap: 4, minHeight: 56 },
+  indicator: { width: 64, height: 32, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   wrap: { position: 'absolute', left: 0, right: 0 },
   bar: {
     flexDirection: 'row',

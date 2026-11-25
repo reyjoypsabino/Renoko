@@ -3,7 +3,6 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/app-text';
-import { BackButton } from '@/components/back-button';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { Icon } from '@/components/icon/icon';
@@ -35,7 +34,7 @@ export function VitalDetailScreen() {
 
   if (type !== 'blood-pressure') {
     return (
-      <Screen title="Coming soon" toolbar={<BackButton />}>
+      <Screen title="Coming soon" back>
         <AppText color="onSurfaceVariant">This view is only designed for blood pressure so far.</AppText>
       </Screen>
     );
@@ -48,12 +47,8 @@ export function VitalDetailScreen() {
     <>
       <Screen
         title="Blood pressure"
-        toolbar={
-          <>
-            <BackButton />
-            <Button label="Add" icon="plus" onPress={() => setSheet(true)} accessibilityHint="Add a blood pressure reading" />
-          </>
-        }>
+        back
+        actions={<Button label="Add" icon="plus" onPress={() => setSheet(true)} accessibilityHint="Add a blood pressure reading" />}>
         <View accessible accessibilityLabel={`Latest ${latest.systolic} over ${latest.diastolic} mmHg, ${latest.whenLabel}`}>
           <View style={[styles.baseline, { gap: spacing.sm }]}>
             <AppText variant="largeTitle">

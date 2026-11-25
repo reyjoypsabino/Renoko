@@ -3,7 +3,6 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Switch, View } from 'react-native';
 
 import { AppText } from '@/components/app-text';
-import { BackButton } from '@/components/back-button';
 import { Banner } from '@/components/banner';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
@@ -22,7 +21,7 @@ export function MedDetailScreen() {
 
   if (!med) {
     return (
-      <Screen title="Not found" toolbar={<BackButton />}>
+      <Screen title="Not found" back>
         <AppText color="onSurfaceVariant">This medicine is no longer in your list.</AppText>
       </Screen>
     );
@@ -40,13 +39,11 @@ export function MedDetailScreen() {
   return (
     <Screen
       title={baseName}
-      toolbar={
-        <>
-          <BackButton />
+      back
+      actions={
           <Pressable accessibilityRole="button" accessibilityLabel="Edit medicine" hitSlop={10} style={styles.iconBtn}>
             <Icon name="edit" size={24} color="primary" />
           </Pressable>
-        </>
       }>
       <AppText variant="section" style={{ marginTop: -spacing.sm, marginBottom: spacing.md }}>
         {med.strength} · {med.form}

@@ -2,7 +2,6 @@ import { useRouter } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/app-text';
-import { BackButton } from '@/components/back-button';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { ListRow } from '@/components/list-row';
@@ -18,7 +17,7 @@ export function ProfileScreen() {
   const account = sampleAccount;
 
   return (
-    <Screen title="Profile" toolbar={<BackButton />} withTabBar={false}>
+    <Screen title="Profile" back withTabBar={false}>
       <Card style={[styles.row, { padding: spacing.lg, gap: spacing.md }]}>
         <View style={[styles.bigAvatar, { backgroundColor: colors.primaryContainer, borderRadius: radius.full }]}>
           <AppText variant="section" weight="bold" color="onPrimaryContainer">

@@ -1,4 +1,4 @@
-import { ActivityIndicator, Pressable, StyleSheet, View, type ViewStyle } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, View, type ViewStyle } from 'react-native';
 
 import { useAppTheme } from '@/theme/theme-provider';
 import type { ColorToken } from '@/theme/tokens';
@@ -87,7 +87,8 @@ export function Button({
 }
 
 const styles = StyleSheet.create({
-  base: { minHeight: 44, justifyContent: 'center', alignItems: 'center' },
+  // 44pt on iOS (HIG), 48dp on Android (Material 3).
+  base: { minHeight: Platform.OS === 'android' ? 48 : 44, justifyContent: 'center', alignItems: 'center' },
   row: { flexDirection: 'row', alignItems: 'center' },
   underline: { textDecorationLine: 'underline' },
 });

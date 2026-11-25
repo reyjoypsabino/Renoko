@@ -24,16 +24,13 @@ export function VitalsScreen() {
   return (
     <Screen
       title="Vitals"
-      toolbar={
-        <>
-          <View />
+      actions={
           <Button
             label="Add"
             icon="plus"
             onPress={() => router.push({ pathname: '/vitals/[type]', params: { type: 'blood-pressure' } })}
             accessibilityHint="Add a reading"
           />
-        </>
       }>
       {connected ? (
         <>

@@ -1,7 +1,6 @@
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/app-text';
-import { BackButton } from '@/components/back-button';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { Icon } from '@/components/icon/icon';
@@ -22,7 +21,7 @@ export function EmergencyInfoScreen() {
   const regionName = region ? (new Intl.DisplayNames(undefined, { type: 'region' }).of(region) ?? region) : 'Unknown';
 
   return (
-    <Screen title="Emergency" toolbar={<BackButton />} withTabBar={false}>
+    <Screen title="Emergency" back withTabBar={false}>
       <SectionTitle>Emergency number</SectionTitle>
       <Card>
         <ListRow

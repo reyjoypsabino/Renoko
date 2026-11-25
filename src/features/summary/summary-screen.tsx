@@ -3,7 +3,6 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/app-text';
-import { BackButton } from '@/components/back-button';
 import { Banner } from '@/components/banner';
 import { Card } from '@/components/card';
 import { Icon, type IconName } from '@/components/icon/icon';
@@ -42,12 +41,8 @@ export function SummaryScreen() {
   return (
     <Screen
       title="Your week"
-      toolbar={
-        <>
-          <BackButton />
-          <ProfileChip name={sampleProfile.name} initial={sampleProfile.initial} onPress={() => router.push('/profile')} />
-        </>
-      }>
+      back
+      actions={<ProfileChip name={sampleProfile.name} initial={sampleProfile.initial} onPress={() => router.push('/profile')} />}>
       <SegmentedControl
         options={[
           { value: '7d', label: 'Last 7 days' },

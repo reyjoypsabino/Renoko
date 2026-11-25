@@ -16,7 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppText } from '@/components/app-text';
 import { EmergencyCard } from '@/components/emergency-card';
 import { Icon } from '@/components/icon/icon';
-import { TAB_BAR_SPACE } from '@/components/tab-bar';
+import { tabBarBottomSpace } from '@/components/tab-bar';
 import { getEmergencyNumber } from '@/lib/emergency';
 import { useAppTheme } from '@/theme/theme-provider';
 
@@ -71,9 +71,10 @@ export function AskScreen() {
       style={{ flex: 1, backgroundColor: colors.background }}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       {/* Figma "Navigation/Chat header" */}
-      <View style={{ paddingTop: insets.top + spacing.sm, paddingHorizontal: 17 }}>
-        <View style={styles.headerRow}>
-          <AppText variant="largeTitle" accessibilityRole="header">
+      <View style={{ paddingTop: insets.top + (Platform.OS === 'android' ? spacing.xs : spacing.sm), paddingHorizontal: 17 }}>
+        <View style={[styles.headerRow, Platform.OS === 'android' && styles.appBar]}>
+          {/* iOS large title; Android Material 3 small top app bar title. */}
+          <AppText variant={Platform.OS === 'android' ? 'section' : 'largeTitle'} accessibilityRole="header">
             Renoko
           </AppText>
           <Pressable
@@ -147,7 +148,7 @@ export function AskScreen() {
           borderTopColor: colors.divider,
           paddingHorizontal: spacing.lg,
           paddingTop: spacing.sm,
-          paddingBottom: TAB_BAR_SPACE + insets.bottom + spacing.sm,
+          paddingBottom: tabBarBottomSpace(insets) + spacing.sm,
           gap: spacing.sm,
         }}>
         <Pressable
@@ -226,6 +227,7 @@ function UserBubble({ text }: { text: string }) {
 }
 
 const styles = StyleSheet.create({
+  appBar: { minHeight: 64 },
   headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   emergency: { minHeight: 44, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14 },
   mascot: { width: 152, height: 178, alignSelf: 'center' },

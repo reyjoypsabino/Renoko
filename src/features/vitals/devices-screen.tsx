@@ -1,4 +1,3 @@
-import { BackButton } from '@/components/back-button';
 import { AppText } from '@/components/app-text';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
@@ -17,7 +16,7 @@ export function DevicesScreen() {
   const { healthApp, bluetooth } = sampleDevices;
 
   return (
-    <Screen title="Connected devices" toolbar={<BackButton />}>
+    <Screen title="Connected devices" back>
       <SectionTitle>Health apps</SectionTitle>
       <Card>
         <ListRow
