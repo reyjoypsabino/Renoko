@@ -1,6 +1,7 @@
 import { Image } from 'expo-image';
 import { useRef, useState } from 'react';
 import {
+  Keyboard,
   KeyboardAvoidingView,
   Linking,
   Platform,
@@ -58,18 +59,22 @@ export function AskScreen() {
         : { id: `${id}-r`, from: 'renoko', text: notConnectedReply },
     ]);
     setDraft('');
+    // Close the keyboard so the emergency card and its Call button are fully visible.
+    if (flags.urgent) Keyboard.dismiss();
     requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
   };
 
   const showUrgent = () => {
     const id = nextId.current++;
     setMessages((m) => [...m, { id: `${id}-e`, from: 'emergency', crisis: false }]);
+    Keyboard.dismiss();
+    requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
   };
 
   return (
     <KeyboardAvoidingView
       style={{ flex: 1, backgroundColor: colors.background }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
       {/* Figma "Navigation/Chat header" */}
       <View style={{ paddingTop: insets.top + (Platform.OS === 'android' ? spacing.xs : spacing.sm), paddingHorizontal: 17 }}>
         <View style={[styles.headerRow, Platform.OS === 'android' && styles.appBar]}>

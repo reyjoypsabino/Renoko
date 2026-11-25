@@ -2,11 +2,12 @@ import { StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/app-text';
 import { Button } from '@/components/button';
-import type { NextDose } from '@/data/types';
+import { Icon } from '@/components/icon/icon';
+import type { Dose } from '@/data/types';
 import { useAppTheme } from '@/theme/theme-provider';
 
 type NextDoseCardProps = {
-  dose: NextDose;
+  dose: Dose;
   onTaken?: () => void;
   onSnooze?: () => void;
   onSkip?: () => void;
@@ -34,6 +35,14 @@ export function NextDoseCard({ dose, onTaken, onSnooze, onSkip }: NextDoseCardPr
           {dose.instructions}
         </AppText>
       </View>
+      {dose.snoozedUntil && (
+        <View style={[styles.snoozed, { gap: spacing.xs }]} accessibilityLiveRegion="polite">
+          <Icon name="bell" size={18} color="onPrimaryContainer" />
+          <AppText variant="secondary" weight="semibold" color="onPrimaryContainer">
+            Snoozed. We will remind you again at {dose.snoozedUntil}.
+          </AppText>
+        </View>
+      )}
       <Button label="Mark as taken" block onPress={onTaken} />
       <View style={[styles.secondaryActions, { gap: spacing.lg }]}>
         <Button label="Snooze 10 min" variant="outlined" tone="onPrimaryContainer" onPress={onSnooze} />
@@ -45,4 +54,5 @@ export function NextDoseCard({ dose, onTaken, onSnooze, onSkip }: NextDoseCardPr
 
 const styles = StyleSheet.create({
   secondaryActions: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' },
+  snoozed: { flexDirection: 'row', alignItems: 'center' },
 });

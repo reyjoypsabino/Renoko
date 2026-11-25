@@ -5,15 +5,15 @@ export type Dose = {
   medicineName: string;
   /** e.g. "8:00 am · 1 tablet · taken 8:02 am" */
   detail: string;
+  /** Local time of day, "HH:mm" (24 h). */
   scheduledAt: string;
-  state: DoseState;
-};
-
-export type NextDose = {
-  doseId: string;
-  medicineName: string;
-  instructions: string;
+  /** e.g. "8:00 pm" */
   timeLabel: string;
+  /** As the user or clinician entered it, e.g. "1 tablet, with food". Never computed by the app. */
+  instructions: string;
+  state: DoseState;
+  /** e.g. "8:10 pm" while a snooze is active. */
+  snoozedUntil?: string;
 };
 
 export type Medicine = {

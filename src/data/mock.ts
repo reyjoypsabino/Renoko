@@ -1,22 +1,50 @@
 // Synthetic sample data matching the Figma screens. Never put real patient data here.
-import type { Dose, Medicine, NextDose, UpcomingItem, VitalReading } from './types';
+import type { Dose, Medicine, UpcomingItem, VitalReading } from './types';
 
 const week = (states: Medicine['history'][number]['state'][]) =>
   ['T', 'W', 'T', 'F', 'S', 'S', 'M'].map((day, i) => ({ day, state: states[i] }));
 
+// Same four medicines as Today's schedule. Two have reminders on, which is the free-plan limit
+// (sampleReminderQuota); the other two still appear on Today without a reminder.
 export const sampleMedicines: Medicine[] = [
+  {
+    id: 'm3',
+    name: 'Amlodipine 5 mg',
+    schedule: 'Every day · 8:00 am',
+    strength: '5 mg',
+    form: 'tablet',
+    amount: '1 tablet',
+    food: 'No preference',
+    dates: 'From Mon, Jun 1 · ongoing',
+    reminderTime: '8:00 am',
+    remindersOn: false,
+    history: week(['taken', 'taken', 'taken', 'taken', 'taken', 'taken', 'taken']),
+  },
   {
     id: 'm1',
     name: 'Vitamin D 1000 IU',
-    schedule: 'Every day · 8:00 am',
+    schedule: 'Every day · 1:00 pm',
     strength: '1000 IU',
     form: 'capsule',
     amount: '1 capsule',
     food: 'With food',
     dates: 'From Mon, Jul 6 · ongoing',
-    reminderTime: '8:00 am',
+    reminderTime: '1:00 pm',
     remindersOn: true,
     history: week(['taken', 'taken', 'taken', 'taken', 'missed', 'taken', 'taken']),
+  },
+  {
+    id: 'm4',
+    name: 'Metformin 500 mg',
+    schedule: 'Every day · 8:00 pm',
+    strength: '500 mg',
+    form: 'tablet',
+    amount: '1 tablet',
+    food: 'With food',
+    dates: 'From Mon, Jun 1 · ongoing',
+    reminderTime: '8:00 pm',
+    remindersOn: false,
+    history: week(['taken', 'taken', 'taken', 'skipped', 'taken', 'taken', 'taken']),
   },
   {
     id: 'm2',
@@ -123,19 +151,14 @@ export const sampleEmergencyInfo = {
   bloodType: 'O+',
 };
 
-export const sampleNextDose: NextDose = {
-  doseId: 'd3',
-  medicineName: 'Metformin 500 mg',
-  instructions: '1 tablet, with food',
-  timeLabel: '8:00 pm',
-};
-
 export const sampleDoses: Dose[] = [
   {
     id: 'd1',
     medicineName: 'Amlodipine 5 mg',
     detail: '8:00 am · 1 tablet · taken 8:02 am',
     scheduledAt: '08:00',
+    timeLabel: '8:00 am',
+    instructions: '1 tablet',
     state: 'taken',
   },
   {
@@ -143,6 +166,8 @@ export const sampleDoses: Dose[] = [
     medicineName: 'Vitamin D 1000 IU',
     detail: '1:00 pm · 1 capsule',
     scheduledAt: '13:00',
+    timeLabel: '1:00 pm',
+    instructions: '1 capsule, with food',
     state: 'missed',
   },
   {
@@ -150,6 +175,8 @@ export const sampleDoses: Dose[] = [
     medicineName: 'Metformin 500 mg',
     detail: '8:00 pm · 1 tablet, with food',
     scheduledAt: '20:00',
+    timeLabel: '8:00 pm',
+    instructions: '1 tablet, with food',
     state: 'next',
   },
   {
@@ -157,6 +184,8 @@ export const sampleDoses: Dose[] = [
     medicineName: 'Atorvastatin 20 mg',
     detail: '9:00 pm · 1 tablet',
     scheduledAt: '21:00',
+    timeLabel: '9:00 pm',
+    instructions: '1 tablet',
     state: 'upcoming',
   },
 ];

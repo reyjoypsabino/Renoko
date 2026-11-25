@@ -1,5 +1,6 @@
 import type { BottomTabBarProps } from 'expo-router/js-tabs';
-import { Platform, Pressable, StyleSheet, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Keyboard, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { type EdgeInsets, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAppTheme } from '@/theme/theme-provider';
@@ -33,6 +34,10 @@ export function TabBar(props: BottomTabBarProps) {
 function NavigationBar({ state, descriptors, navigateToTab }: BottomTabBarProps) {
   const { colors, radius } = useAppTheme();
   const insets = useSafeAreaInsets();
+  const keyboardOpen = useKeyboardOpen();
+
+  // Android apps hide the navigation bar while typing, so the keyboard does not push it up.
+  if (keyboardOpen) return null;
 
   return (
     <View
@@ -73,6 +78,19 @@ function NavigationBar({ state, descriptors, navigateToTab }: BottomTabBarProps)
       })}
     </View>
   );
+}
+
+function useKeyboardOpen() {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const show = Keyboard.addListener('keyboardDidShow', () => setOpen(true));
+    const hide = Keyboard.addListener('keyboardDidHide', () => setOpen(false));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+  return open;
 }
 
 /** Figma iOS "tabs": floating pill, selected tab gets a primary-container indicator. */

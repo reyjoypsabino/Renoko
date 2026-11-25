@@ -51,10 +51,10 @@ export function Screen({ title, subtitle, back, actions, toolbar, children, with
               {actions}
             </View>
             {(toolbar || subtitle) && (
-              <View style={[styles.toolbar, { gap: spacing.md }]}>
+              <View style={[styles.toolbar, styles.wrap, { gap: spacing.md }]}>
                 {toolbar ?? <View />}
                 {subtitle && (
-                  <AppText variant="secondary" color="onSurfaceVariant" style={styles.shrink}>
+                  <AppText variant="secondary" color="onSurfaceVariant" style={styles.subtitle}>
                     {subtitle}
                   </AppText>
                 )}
@@ -104,7 +104,9 @@ export function SectionTitle({ children }: { children: string }) {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  shrink: { flexShrink: 1, textAlign: 'right' },
+  // With large text the date moves to its own line instead of wrapping word by word next to the chip.
+  wrap: { flexWrap: 'wrap', rowGap: 8 },
+  subtitle: { flexShrink: 0, maxWidth: '100%' },
   statusBar: { position: 'absolute', top: 0, left: 0, right: 0 },
   appBar: { minHeight: 64, flexDirection: 'row', alignItems: 'center' },
   toolbar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },

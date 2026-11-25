@@ -3,12 +3,12 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/app-text';
-import { BottomSheet } from '@/components/bottom-sheet';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { Icon } from '@/components/icon/icon';
+import { RegionPicker } from '@/components/region-picker';
 import { TextField } from '@/components/text-field';
-import { getEmergencyNumber, getRegion, pickableRegions, regionName } from '@/lib/emergency';
+import { getEmergencyNumber, getRegion, regionName } from '@/lib/emergency';
 import { saveFirstName, saveRegion } from '@/lib/preferences';
 import { useAppTheme } from '@/theme/theme-provider';
 
@@ -74,27 +74,7 @@ export function DetailsScreen() {
 
       <Button label="Continue" block onPress={next} />
 
-      <BottomSheet visible={picking} title="Your region" onClose={() => setPicking(false)}>
-        {pickableRegions.map((r) => (
-          <Pressable
-            key={r}
-            onPress={() => pick(r)}
-            accessibilityRole="radio"
-            accessibilityState={{ selected: r === region }}
-            style={[styles.option, { gap: spacing.md, borderBottomColor: colors.divider }]}>
-            <View style={styles.fill}>
-              <AppText>{regionName(r)}</AppText>
-              <AppText variant="secondary" color="onSurfaceVariant">
-                Emergency number {getEmergencyNumber(r)}
-              </AppText>
-            </View>
-            {r === region && <Icon name="check" size={22} color="primary" />}
-          </Pressable>
-        ))}
-        <AppText variant="secondary" color="onSurfaceVariant">
-          Not listed? Renoko uses 112, which works in many countries. Check your local number.
-        </AppText>
-      </BottomSheet>
+      <RegionPicker visible={picking} selected={region} onPick={pick} onClose={() => setPicking(false)} />
     </OnboardingScreen>
   );
 }
@@ -103,5 +83,4 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   row: { flexDirection: 'row', alignItems: 'center' },
   avatar: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
-  option: { flexDirection: 'row', alignItems: 'center', minHeight: 56, borderBottomWidth: StyleSheet.hairlineWidth },
 });

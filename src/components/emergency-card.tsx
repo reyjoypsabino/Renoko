@@ -1,15 +1,18 @@
+import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import { callEmergency, getEmergencyNumber } from '@/lib/emergency';
+import { callEmergency, getEmergencyNumber, getRegion, regionName } from '@/lib/emergency';
+import { saveRegion } from '@/lib/preferences';
 import { useAppTheme } from '@/theme/theme-provider';
 
 import { AppText } from './app-text';
 import { Button } from './button';
 import { Icon } from './icon/icon';
+import { RegionPicker } from './region-picker';
 
 type EmergencyCardProps = {
   title?: string;
-  onChangeRegion?: () => void;
+  /** PLANNED: text location to emergency contacts. The button is hidden until this exists. */
   onShareLocation?: () => void;
 };
 
@@ -17,9 +20,18 @@ type EmergencyCardProps = {
  * Figma "Emergency/Emergency card". Always free, works offline, no account needed:
  * the call button only opens the phone dialer.
  */
-export function EmergencyCard({ title = 'Need help now?', onChangeRegion, onShareLocation }: EmergencyCardProps) {
+export function EmergencyCard({ title = 'Need help now?', onShareLocation }: EmergencyCardProps) {
   const { colors, radius, spacing } = useAppTheme();
-  const number = getEmergencyNumber();
+  const [region, setRegion] = useState(getRegion());
+  const [picking, setPicking] = useState(false);
+  const number = getEmergencyNumber(region);
+
+  // Saved on the device, so the new number works offline and on every screen.
+  const pick = (r: string) => {
+    setRegion(r);
+    setPicking(false);
+    saveRegion(r).catch(() => {});
+  };
 
   return (
     <View
@@ -37,10 +49,10 @@ export function EmergencyCard({ title = 'Need help now?', onChangeRegion, onShar
       <CallEmergencyButton number={number} />
       <View style={{ gap: spacing.xs }}>
         <AppText variant="secondary" color="onSurfaceVariant">
-          Emergency number for your region.
+          Emergency number for {region ? regionName(region) : 'your region'}.
         </AppText>
         <Pressable
-          onPress={onChangeRegion}
+          onPress={() => setPicking(true)}
           accessibilityRole="button"
           accessibilityLabel="Change emergency number region"
           hitSlop={12}
@@ -50,13 +62,16 @@ export function EmergencyCard({ title = 'Need help now?', onChangeRegion, onShar
           </AppText>
         </Pressable>
       </View>
-      <Button
-        label="Text my location to my contacts"
-        variant="outlined"
-        icon="map-pin"
-        block
-        onPress={onShareLocation}
-      />
+      {onShareLocation && (
+        <Button
+          label="Text my location to my contacts"
+          variant="outlined"
+          icon="map-pin"
+          block
+          onPress={onShareLocation}
+        />
+      )}
+      <RegionPicker visible={picking} selected={region} onPick={pick} onClose={() => setPicking(false)} />
     </View>
   );
 }

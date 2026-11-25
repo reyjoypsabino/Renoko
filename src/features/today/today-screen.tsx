@@ -11,16 +11,11 @@ import { PlusBadge } from '@/components/plus-badge';
 import { ProfileChip } from '@/components/profile-chip';
 import { QuickLogTile } from '@/components/quick-log-tile';
 import { Screen, SectionTitle } from '@/components/screen';
-import {
-  sampleDoses,
-  sampleNextDose,
-  sampleProfile,
-  sampleUpcoming,
-  sampleWater,
-} from '@/data/mock';
+import { sampleDoses, sampleProfile, sampleUpcoming, sampleWater } from '@/data/mock';
 import type { Dose } from '@/data/types';
 import { useAppTheme } from '@/theme/theme-provider';
 
+import { markTaken, nextDose, skipDose, snoozeDose } from './dose-logic';
 import { DoseRow } from './dose-row';
 import { NextDoseCard } from './next-dose-card';
 
@@ -35,9 +30,9 @@ export function TodayScreen() {
   const [doses, setDoses] = useState<Dose[]>(sampleDoses);
   const [water, setWater] = useState(sampleWater.glasses);
 
-  const markTaken = (id: string) =>
-    setDoses((list) => list.map((d) => (d.id === id ? { ...d, state: 'taken' } : d)));
-  const next = doses.find((d) => d.id === sampleNextDose.doseId && d.state === 'next');
+  // In memory until Firestore is wired up; the rules live in dose-logic.ts (tested).
+  const take = (id: string) => setDoses((list) => markTaken(list, id, new Date()));
+  const next = nextDose(doses);
 
   return (
     <Screen
@@ -57,18 +52,17 @@ export function TodayScreen() {
       }>
       {next && (
         <NextDoseCard
-          dose={sampleNextDose}
-          onTaken={() => markTaken(next.id)}
-          onSkip={() =>
-            setDoses((list) => list.map((d) => (d.id === next.id ? { ...d, state: 'skipped' } : d)))
-          }
+          dose={next}
+          onTaken={() => take(next.id)}
+          onSnooze={() => setDoses((list) => snoozeDose(list, next.id, new Date()))}
+          onSkip={() => setDoses((list) => skipDose(list, next.id))}
         />
       )}
 
       <SectionTitle>{"Today's schedule"}</SectionTitle>
       <Card>
         {doses.map((dose) => (
-          <DoseRow key={dose.id} dose={dose} onTakeNow={(d) => markTaken(d.id)} />
+          <DoseRow key={dose.id} dose={dose} onTakeNow={(d) => take(d.id)} />
         ))}
       </Card>
 

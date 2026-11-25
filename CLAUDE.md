@@ -122,7 +122,7 @@ users/{uid}/shares/{id}              doctor summary links, expiry, revoked
 - If a secret is committed by mistake, treat it as leaked: rotate it first, then remove it from history.
 
 ## Testing and definition of done
-- **Tools (planned):** Jest + React Native Testing Library for components and logic; Firebase emulator for security-rules and Functions tests.
+- **Tools:** Jest with the jest-expo preset (set up; tests live next to the code as `*.test.ts`). Planned: React Native Testing Library for components; Firebase emulator for security-rules and Functions tests.
 - **Must have tests:** dose-state logic (taken, missed, skipped, next, upcoming), reminder scheduling, vitals unit/status logic, red-flag detection, security rules, and anything else that touches medicines or vitals.
 - **A task is done when:**
   1. `npx expo lint` and `npx tsc --noEmit` pass (aside from the known template errors until they are fixed);
@@ -139,6 +139,7 @@ users/{uid}/shares/{id}              doctor summary links, expiry, revoked
 npx expo start         # dev server
 npx expo lint          # lint
 npx tsc --noEmit       # typecheck
+npm test               # Jest unit tests (jest-expo preset)
 npx expo-doctor        # check dependencies and config
 ```
 Run lint and typecheck before calling a task done. Known issue: typecheck currently reports 2 errors in template files (`src/components/app-tabs.web.tsx` and `src/constants/theme.ts`, a missing `@/global.css` declaration).
