@@ -52,6 +52,22 @@ export type VitalReading = {
   sourceKind?: 'watch' | 'cuff' | 'scale';
 };
 
+export type ReminderOffset = 'none' | '1h' | '1d';
+
+/** A doctor's appointment the user added by hand (Firestore: users/{uid}/appointments/{id}, planned). */
+export type Appointment = {
+  id: string;
+  /** Doctor or clinic, as the user typed it. */
+  doctor: string;
+  reason?: string;
+  place?: string;
+  /** UTC ISO timestamp. */
+  startsAt: string;
+  /** IANA zone the user picked the time in, e.g. "Asia/Manila". */
+  timeZone: string;
+  reminder: ReminderOffset;
+};
+
 export type UpcomingItem = {
   id: string;
   kind: 'appointment' | 'weekly-summary';

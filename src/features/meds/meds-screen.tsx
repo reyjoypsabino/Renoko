@@ -1,4 +1,4 @@
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
@@ -11,6 +11,7 @@ import { Screen } from '@/components/screen';
 import { SegmentedControl } from '@/components/segmented-control';
 import { sampleMedicines, sampleReminderQuota } from '@/data/mock';
 import type { Medicine } from '@/data/types';
+import { CheckupsList } from '@/features/checkups/checkups-list';
 import { useAppTheme } from '@/theme/theme-provider';
 
 type Tab = 'meds' | 'checkups';
@@ -19,7 +20,8 @@ type Tab = 'meds' | 'checkups';
 export function MedsScreen() {
   const { spacing } = useAppTheme();
   const router = useRouter();
-  const [tab, setTab] = useState<Tab>('meds');
+  const params = useLocalSearchParams<{ tab?: Tab }>();
+  const [tab, setTab] = useState<Tab>(params.tab === 'checkups' ? 'checkups' : 'meds');
   const { used, limit } = sampleReminderQuota;
 
   return (
@@ -61,7 +63,7 @@ export function MedsScreen() {
         </View>
       ) : (
         <View style={{ marginTop: spacing.xl }}>
-          <AppText color="onSurfaceVariant">No check-ups yet.</AppText>
+          <CheckupsList />
         </View>
       )}
     </Screen>

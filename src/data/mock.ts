@@ -192,12 +192,6 @@ export const sampleDoses: Dose[] = [
 
 export const sampleUpcoming: UpcomingItem[] = [
   {
-    id: 'u1',
-    kind: 'appointment',
-    title: 'Check-up with Dr. Santos',
-    subtitle: 'Thu, Oct 15 · 9:30 am · reminder 24 h before',
-  },
-  {
     id: 'u2',
     kind: 'weekly-summary',
     title: 'Your week',

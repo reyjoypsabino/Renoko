@@ -11,6 +11,8 @@ import { PlusBadge } from '@/components/plus-badge';
 import { ProfileChip } from '@/components/profile-chip';
 import { QuickLogTile } from '@/components/quick-log-tile';
 import { Screen, SectionTitle } from '@/components/screen';
+import { checkupSubtitle, upcomingCheckups } from '@/features/checkups/checkup-logic';
+import { useAppointments } from '@/features/checkups/checkup-store';
 import { sampleDoses, sampleProfile, sampleUpcoming, sampleWater } from '@/data/mock';
 import type { Dose } from '@/data/types';
 import { useAppTheme } from '@/theme/theme-provider';
@@ -29,6 +31,9 @@ export function TodayScreen() {
   const { spacing, colors } = useAppTheme();
   const [doses, setDoses] = useState<Dose[]>(sampleDoses);
   const [water, setWater] = useState(sampleWater.glasses);
+  const appointments = useAppointments();
+  const [now] = useState(() => new Date());
+  const nextCheckup = upcomingCheckups(appointments, now)[0];
 
   // In memory until Firestore is wired up; the rules live in dose-logic.ts (tested).
   const take = (id: string) => setDoses((list) => markTaken(list, id, new Date()));
@@ -87,6 +92,14 @@ export function TodayScreen() {
 
       <SectionTitle>Coming up</SectionTitle>
       <View style={{ backgroundColor: colors.background }}>
+        {nextCheckup && (
+          <ListRow
+            icon="calendar"
+            title={`Check-up with ${nextCheckup.doctor}`}
+            subtitle={checkupSubtitle(nextCheckup)}
+            onPress={() => router.navigate({ pathname: '/meds', params: { tab: 'checkups' } })}
+          />
+        )}
         {sampleUpcoming.map((item) => (
           <ListRow
             key={item.id}
