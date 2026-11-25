@@ -32,6 +32,19 @@
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 76
         }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Renoko uses the camera to scan your prescription. You check every detail before anything is saved.",
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Renoko opens a photo of your prescription you choose. Only you can see it."
+        }
       ]
     ],
     "experiments": {

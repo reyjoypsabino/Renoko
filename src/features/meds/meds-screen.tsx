@@ -18,6 +18,7 @@ type Tab = 'meds' | 'checkups';
 /** Figma iOS "meds / list" (21:229). */
 export function MedsScreen() {
   const { spacing } = useAppTheme();
+  const router = useRouter();
   const [tab, setTab] = useState<Tab>('meds');
   const { used, limit } = sampleReminderQuota;
 
@@ -50,7 +51,13 @@ export function MedsScreen() {
             ))}
           </Card>
 
-          <Button label="Add medicine" icon="plus" block onPress={() => {}} />
+          <Button
+            label="Add medicine"
+            icon="plus"
+            block
+            onPress={() => router.push('/scan')}
+            accessibilityHint="Scan a prescription or choose a photo"
+          />
         </View>
       ) : (
         <View style={{ marginTop: spacing.xl }}>
