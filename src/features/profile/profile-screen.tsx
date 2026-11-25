@@ -56,7 +56,7 @@ export function ProfileScreen() {
         <AppText color="onPrimaryContainer">
           2 reminders. Plus adds unlimited reminders, prescription scanning, and AI chat.
         </AppText>
-        <Button label="See Renoko Plus" block />
+        <Button label="See Renoko Plus" block onPress={() => router.push('/profile/plus')} />
         <AppText variant="secondary" color="onPrimaryContainer">
           Emergency help is always free.
         </AppText>
