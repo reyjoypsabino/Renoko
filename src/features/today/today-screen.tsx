@@ -45,7 +45,11 @@ export function TodayScreen() {
       subtitle={todayLabel()}
       toolbar={
         <>
-          <ProfileChip name={sampleProfile.name} initial={sampleProfile.initial} />
+          <ProfileChip
+            name={sampleProfile.name}
+            initial={sampleProfile.initial}
+            onPress={() => router.push('/profile')}
+          />
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Display settings"

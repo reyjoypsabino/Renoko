@@ -12,6 +12,13 @@ const vitalIcons: Record<VitalType, IconName> = {
   'blood-sugar': 'drop',
   weight: 'scale',
   'heart-rate': 'pulse',
+  'blood-oxygen': 'drop',
+};
+
+const sourceIcons: Record<NonNullable<VitalReading['sourceKind']>, IconName> = {
+  watch: 'watch',
+  cuff: 'device',
+  scale: 'scale',
 };
 
 /** Figma "Lists and rows/Vital reading card". Shows readings only; never interprets them as a diagnosis. */
@@ -58,8 +65,20 @@ export function VitalCard({ reading, onPress }: { reading: VitalReading; onPress
             </AppText>
           </View>
         )}
+        {reading.sourceLabel && (
+          <View style={[styles.status, { gap: spacing.xs, marginTop: spacing.xs }]}>
+            <Icon name={sourceIcons[reading.sourceKind ?? 'watch']} size={16} color="onSurfaceVariant" />
+            <AppText variant="secondary" weight="semibold" color="onSurfaceVariant">
+              {reading.sourceLabel}
+            </AppText>
+          </View>
+        )}
       </View>
-      <Sparkline values={reading.trend} />
+      {reading.trend.length > 1 ? (
+        <Sparkline values={reading.trend} />
+      ) : (
+        onPress && <Icon name="chevron-right" size={20} color="onSurface" />
+      )}
     </Card>
     </Pressable>
   );

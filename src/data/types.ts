@@ -35,7 +35,7 @@ export type Medicine = {
   history: { day: string; state: 'taken' | 'missed' | 'skipped' | 'empty' }[];
 };
 
-export type VitalType = 'blood-pressure' | 'blood-sugar' | 'weight' | 'heart-rate';
+export type VitalType = 'blood-pressure' | 'blood-sugar' | 'weight' | 'heart-rate' | 'blood-oxygen';
 
 export type VitalReading = {
   type: VitalType;
@@ -47,6 +47,9 @@ export type VitalReading = {
   inTarget?: boolean;
   trend: number[];
   source: 'manual' | 'device';
+  /** Device name for synced readings, e.g. "Apple Watch". */
+  sourceLabel?: string;
+  sourceKind?: 'watch' | 'cuff' | 'scale';
 };
 
 export type UpcomingItem = {

@@ -8,7 +8,8 @@ import { Card } from '@/components/card';
 import { Icon } from '@/components/icon/icon';
 import { ListRow } from '@/components/list-row';
 import { Screen } from '@/components/screen';
-import { sampleVitals } from '@/data/mock';
+import { sampleDevices, sampleSyncedVitals, sampleVitals } from '@/data/mock';
+import { healthAppName } from '@/lib/health-platform';
 import { useAppTheme } from '@/theme/theme-provider';
 
 import { VitalCard } from './vital-card';
@@ -18,6 +19,7 @@ export function VitalsScreen() {
   const { spacing } = useAppTheme();
   const router = useRouter();
   const allInTarget = sampleVitals.every((v) => v.inTarget !== false);
+  const connected = sampleDevices.healthApp.connected;
 
   return (
     <Screen
@@ -25,9 +27,34 @@ export function VitalsScreen() {
       toolbar={
         <>
           <View />
-          <Button label="Add" icon="plus" onPress={() => {}} accessibilityHint="Add a reading" />
+          <Button
+            label="Add"
+            icon="plus"
+            onPress={() => router.push({ pathname: '/vitals/[type]', params: { type: 'blood-pressure' } })}
+            accessibilityHint="Add a reading"
+          />
         </>
       }>
+      {connected ? (
+        <>
+          <ListRow
+            icon="refresh"
+            title={healthAppName}
+            subtitle={`Synced ${sampleDevices.healthApp.lastSync}`}
+            onPress={() => router.push('/vitals/devices')}
+          />
+          <View style={{ gap: spacing.md, marginTop: spacing.md }}>
+            {sampleSyncedVitals.map((reading) => (
+              <VitalCard
+                key={reading.type}
+                reading={reading}
+                onPress={() => router.push({ pathname: '/vitals/[type]', params: { type: reading.type } })}
+              />
+            ))}
+          </View>
+        </>
+      ) : (
+        <>
       {allInTarget && (
         <Card style={{ padding: spacing.md, gap: spacing.sm }}>
           <Image
@@ -55,7 +82,7 @@ export function VitalsScreen() {
           icon="watch"
           title="Connect a watch or health app"
           subtitle="Add readings automatically"
-          onPress={() => {}}
+          onPress={() => router.push('/vitals/devices')}
         />
       </View>
 
@@ -68,6 +95,8 @@ export function VitalsScreen() {
           />
         ))}
       </View>
+        </>
+      )}
 
       <Card style={{ marginTop: spacing.xl }}>
         <ListRow icon="chart-bars" title="See your week" subtitle="Doses taken and readings, last 7 days" onPress={() => {}} />

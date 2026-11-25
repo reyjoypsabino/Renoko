@@ -9,13 +9,16 @@ type ListRowProps = {
   title: string;
   subtitle?: string;
   icon?: IconName;
+  /** Letter avatar instead of an icon (people). */
+  initial?: string;
   onPress?: () => void;
+  chevron?: boolean;
   /** Draw the divider under the row (Figma "border" layer). */
   divider?: boolean;
 };
 
 /** Figma "List row": 40px icon avatar, title, secondary line, chevron. */
-export function ListRow({ title, subtitle, icon, onPress, divider = true }: ListRowProps) {
+export function ListRow({ title, subtitle, icon, initial, onPress, divider = true, chevron = true }: ListRowProps) {
   const { colors, spacing, radius } = useAppTheme();
   return (
     <Pressable
@@ -34,13 +37,19 @@ export function ListRow({ title, subtitle, icon, onPress, divider = true }: List
           opacity: pressed ? 0.7 : 1,
         },
       ]}>
-      {icon && (
+      {(icon || initial) && (
         <View
           style={[
             styles.avatar,
             { backgroundColor: colors.primaryContainer, borderRadius: radius.full },
           ]}>
-          <Icon name={icon} size={20} color="onPrimaryContainer" />
+          {icon ? (
+            <Icon name={icon} size={20} color="onPrimaryContainer" />
+          ) : (
+            <AppText variant="button" color="onPrimaryContainer">
+              {initial}
+            </AppText>
+          )}
         </View>
       )}
       <View style={styles.text}>
@@ -51,7 +60,7 @@ export function ListRow({ title, subtitle, icon, onPress, divider = true }: List
           </AppText>
         )}
       </View>
-      {onPress && <Icon name="chevron-right" size={20} color="onSurface" />}
+      {onPress && chevron && <Icon name="chevron-right" size={20} color="onSurface" />}
     </Pressable>
   );
 }
