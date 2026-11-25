@@ -99,12 +99,12 @@ export function VitalsScreen() {
       )}
 
       <Card style={{ marginTop: spacing.xl }}>
-        <ListRow icon="chart-bars" title="See your week" subtitle="Doses taken and readings, last 7 days" onPress={() => {}} />
+        <ListRow icon="chart-bars" title="See your week" subtitle="Doses taken and readings, last 7 days" onPress={() => router.navigate('/summary')} />
         <ListRow
           icon="share"
           title="Share readings with my doctor"
           subtitle="Make a PDF of the last 30 days"
-          onPress={() => {}}
+          onPress={() => router.navigate({ pathname: '/summary', params: { share: '1' } })}
           divider={false}
         />
       </Card>

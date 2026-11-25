@@ -8,7 +8,7 @@ import { AppText } from './app-text';
 import { Icon, type IconName } from './icon/icon';
 
 export const tabIcons: Record<string, IconName> = {
-  index: 'calendar-check',
+  '(today)': 'calendar-check',
   meds: 'pill',
   ask: 'chat',
   vitals: 'heart-tab',

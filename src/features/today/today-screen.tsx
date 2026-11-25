@@ -103,7 +103,7 @@ export function TodayScreen() {
             icon={item.kind === 'appointment' ? 'calendar' : 'chart-bars'}
             title={item.title}
             subtitle={item.subtitle}
-            onPress={() => {}}
+            onPress={item.kind === 'weekly-summary' ? () => router.push('/summary') : () => {}}
           />
         ))}
       </View>
