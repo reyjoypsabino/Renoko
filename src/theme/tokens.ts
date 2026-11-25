@@ -63,12 +63,14 @@ export type ThemeColors = { [K in ColorToken]: string };
 
 /** Same sizes on iOS (SF Pro, Dynamic Type) and Android (Roboto, sp). Body never goes below 15. */
 export const typography = {
-  largeTitle: { fontSize: 34, lineHeight: 41 },
-  title: { fontSize: 26, lineHeight: 31 },
-  section: { fontSize: 21, lineHeight: 25 },
-  body: { fontSize: 17, lineHeight: 20 },
-  secondary: { fontSize: 15, lineHeight: 18 },
-  label: { fontSize: 13, lineHeight: 16 },
+  largeTitle: { fontSize: 34, lineHeight: 41, fontWeight: '700' },
+  title: { fontSize: 26, lineHeight: 32, fontWeight: '600' },
+  section: { fontSize: 21, lineHeight: 28, fontWeight: '600' },
+  body: { fontSize: 17, lineHeight: 26, fontWeight: '400' },
+  /** Button and status labels (16 semibold in Figma). */
+  button: { fontSize: 16, lineHeight: 20, fontWeight: '600' },
+  secondary: { fontSize: 15, lineHeight: 22, fontWeight: '400' },
+  label: { fontSize: 13, lineHeight: 18, fontWeight: '400' },
 } as const;
 
 export type TypeToken = keyof typeof typography;
