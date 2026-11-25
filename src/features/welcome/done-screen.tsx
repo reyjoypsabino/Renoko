@@ -61,7 +61,7 @@ export function DoneScreen() {
       <Animated.View style={[styles.hero, heroStyle]}>
         <View style={[styles.glow, { backgroundColor: colors.primaryContainer, borderRadius: radius.full }]} />
         <Image
-          source={require('@/assets/images/mascot/splash.png')}
+          source={require('@/assets/images/mascot/ai-companion.png')}
           style={styles.mascot}
           contentFit="contain"
           accessible={false}

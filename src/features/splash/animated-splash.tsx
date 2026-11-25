@@ -287,7 +287,7 @@ export function AnimatedSplash({
           </Animated.View>
           <Animated.View style={[at(61, 200, 268, 314), mascotStyle]}>
             <Image
-              source={require("@/assets/images/mascot/splash.png")}
+              source={require("@/assets/images/mascot/ai-companion.png")}
               style={StyleSheet.absoluteFill}
               contentFit="contain"
               contentPosition="center"
