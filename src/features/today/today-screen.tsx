@@ -13,12 +13,12 @@ import { QuickLogTile } from '@/components/quick-log-tile';
 import { Screen, SectionTitle } from '@/components/screen';
 import { checkupSubtitle, upcomingCheckups } from '@/features/checkups/checkup-logic';
 import { useAppointments } from '@/features/checkups/checkup-store';
-import { sampleDoses, sampleProfile, sampleUpcoming, sampleWater } from '@/data/mock';
-import type { Dose } from '@/data/types';
+import { sampleProfile, sampleUpcoming, sampleWater } from '@/data/mock';
 import { useAppTheme } from '@/theme/theme-provider';
 
-import { markTaken, nextDose, skipDose, snoozeDose } from './dose-logic';
+import { nextDose } from './dose-logic';
 import { DoseRow } from './dose-row';
+import { doseActions, useDoses } from './dose-store';
 import { NextDoseCard } from './next-dose-card';
 
 function todayLabel(date = new Date()) {
@@ -29,15 +29,15 @@ function todayLabel(date = new Date()) {
 export function TodayScreen() {
   const router = useRouter();
   const { spacing, colors } = useAppTheme();
-  const [doses, setDoses] = useState<Dose[]>(sampleDoses);
+  const doses = useDoses();
   const [water, setWater] = useState(sampleWater.glasses);
   const appointments = useAppointments();
   const [now] = useState(() => new Date());
   const nextCheckup = upcomingCheckups(appointments, now)[0];
 
-  // In memory until Firestore is wired up; the rules live in dose-logic.ts (tested).
-  const take = (id: string) => setDoses((list) => markTaken(list, id, new Date()));
   const next = nextDose(doses);
+  const openReminder = (id: string) =>
+    router.navigate({ pathname: '/reminder/[doseId]', params: { doseId: id } });
 
   return (
     <Screen
@@ -58,16 +58,21 @@ export function TodayScreen() {
       {next && (
         <NextDoseCard
           dose={next}
-          onTaken={() => take(next.id)}
-          onSnooze={() => setDoses((list) => snoozeDose(list, next.id, new Date()))}
-          onSkip={() => setDoses((list) => skipDose(list, next.id))}
+          onTaken={() => doseActions.take(next.id)}
+          onSnooze={() => doseActions.snooze(next.id)}
+          onSkip={() => doseActions.skip(next.id)}
         />
       )}
 
       <SectionTitle>{"Today's schedule"}</SectionTitle>
       <Card>
         {doses.map((dose) => (
-          <DoseRow key={dose.id} dose={dose} onTakeNow={(d) => take(d.id)} />
+          <DoseRow
+            key={dose.id}
+            dose={dose}
+            onTakeNow={(d) => doseActions.take(d.id)}
+            onOpen={dose.state === 'next' ? () => openReminder(dose.id) : undefined}
+          />
         ))}
       </Card>
 

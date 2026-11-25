@@ -1,4 +1,4 @@
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/app-text';
 import { Button } from '@/components/button';
@@ -19,18 +19,45 @@ const stateLook: Record<DoseState, { label: string; icon: IconName; color: Color
 type DoseRowProps = {
   dose: Dose;
   onTakeNow?: (dose: Dose) => void;
+  /** Opens the full-screen reminder for this dose. */
+  onOpen?: () => void;
 };
 
 /** Figma "Dose row" (State = Taken | Missed | Next | Upcoming). */
-export function DoseRow({ dose, onTakeNow }: DoseRowProps) {
+export function DoseRow({ dose, onTakeNow, onOpen }: DoseRowProps) {
   const { spacing } = useAppTheme();
   const look = stateLook[dose.state];
 
+  const label = `${dose.medicineName}, ${dose.detail}. ${look.label}`;
+  const rowStyle = [styles.row, { paddingHorizontal: spacing.lg, paddingVertical: spacing.md }];
+
+  if (onOpen) {
+    return (
+      <Pressable
+        onPress={onOpen}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityHint="Opens the reminder for this dose"
+        style={({ pressed }) => [rowStyle, { opacity: pressed ? 0.7 : 1 }]}>
+        <View style={styles.text}>
+          <AppText>{dose.medicineName}</AppText>
+          <AppText variant="secondary" color="onSurfaceVariant">
+            {dose.detail}
+          </AppText>
+        </View>
+        <View style={[styles.tag, { gap: spacing.xs }]}>
+          <Icon name={look.icon} size={18} color={look.color} />
+          <AppText variant="button" color={look.color}>
+            {look.label}
+          </AppText>
+          <Icon name="chevron-right" size={20} color="onSurface" />
+        </View>
+      </Pressable>
+    );
+  }
+
   return (
-    <View
-      style={[styles.row, { paddingHorizontal: spacing.lg, paddingVertical: spacing.md }]}
-      accessible={dose.state !== 'missed'}
-      accessibilityLabel={`${dose.medicineName}, ${dose.detail}. ${look.label}`}>
+    <View style={rowStyle} accessible={dose.state !== 'missed'} accessibilityLabel={label}>
       <View style={styles.text}>
         <AppText>{dose.medicineName}</AppText>
         <AppText variant="secondary" color="onSurfaceVariant">
