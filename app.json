@@ -28,9 +28,12 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#208AEF",
-          "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "backgroundColor": "#F6F9FF",
+          "image": "./assets/images/brand/splash-logo.png",
+          "imageWidth": 96,
+          "dark": {
+            "backgroundColor": "#0B1220"
+          }
         }
       ],
       [
@@ -45,7 +48,9 @@
         {
           "photosPermission": "Renoko opens a photo of your prescription you choose. Only you can see it."
         }
-      ]
+      ],
+      "expo-secure-store",
+      "expo-localization"
     ],
     "experiments": {
       "typedRoutes": true,

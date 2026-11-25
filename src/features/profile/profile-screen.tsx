@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { StyleSheet, View } from 'react-native';
+import { Alert, StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/app-text';
 import { Button } from '@/components/button';
@@ -8,6 +8,7 @@ import { ListRow } from '@/components/list-row';
 import { Screen, SectionTitle } from '@/components/screen';
 import { sampleAccount } from '@/data/mock';
 import { healthAppName } from '@/lib/health-platform';
+import { useSession } from '@/lib/session';
 import { useAppTheme } from '@/theme/theme-provider';
 
 /** Figma iOS "profile / hub" (22:273). Opened from the profile chip on Today. */
@@ -15,6 +16,14 @@ export function ProfileScreen() {
   const router = useRouter();
   const { colors, radius, spacing } = useAppTheme();
   const account = sampleAccount;
+  const { signOut } = useSession();
+
+  // System alert for a destructive confirmation (HIG / Material dialog).
+  const confirmSignOut = () =>
+    Alert.alert('Sign out?', 'Your reminders stop on this phone until you sign in again. Emergency still works.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Sign out', style: 'destructive', onPress: () => signOut() },
+    ]);
 
   return (
     <Screen title="Profile" back withTabBar={false}>
@@ -99,7 +108,7 @@ export function ProfileScreen() {
         <ListRow icon="info" title="About Renoko" subtitle="Version 1.0.0" onPress={() => {}} divider={false} />
       </Card>
 
-      <Button label="Sign out" variant="outlined" icon="sign-out" block style={{ marginTop: spacing.sm }} />
+      <Button label="Sign out" variant="outlined" icon="sign-out" block style={{ marginTop: spacing.sm }} onPress={confirmSignOut} />
     </Screen>
   );
 }

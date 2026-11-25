@@ -15,7 +15,7 @@ const looks: Record<Kind, { bg: ColorToken; fg: ColorToken; icon: IconName }> = 
 };
 
 /** Figma "Banner" (Kind = Info | Warning | Critical). */
-export function Banner({ kind = 'info', text }: { kind?: Kind; text: string }) {
+export function Banner({ kind = 'info', text, icon }: { kind?: Kind; text: string; icon?: IconName }) {
   const { colors, radius, spacing } = useAppTheme();
   const look = looks[kind];
   return (
@@ -23,7 +23,7 @@ export function Banner({ kind = 'info', text }: { kind?: Kind; text: string }) {
       accessibilityRole={kind === 'critical' ? 'alert' : undefined}
       style={[styles.row, { backgroundColor: colors[look.bg], borderRadius: radius.md, padding: spacing.md, gap: spacing.sm }]}>
       <View style={styles.icon}>
-        <Icon name={look.icon} size={20} color={look.fg} />
+        <Icon name={icon ?? look.icon} size={20} color={look.fg} />
       </View>
       <AppText variant="secondary" color={look.fg} style={styles.text}>
         {text}
