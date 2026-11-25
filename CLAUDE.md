@@ -105,7 +105,7 @@ users/{uid}                          profile, emergency info, settings
 users/{uid}/medicines/{id}           name, strength, schedule, notes
 users/{uid}/doses/{id}               medicineId, scheduledAt, state: taken | missed | skipped
 users/{uid}/vitals/{id}              type, value, unit, measuredAt, source: manual | device
-users/{uid}/appointments/{id}        title, when, place, reminder
+users/{uid}/appointments/{id}        doctor, reason?, place?, startsAt (UTC), timeZone, reminder: none | 1h | 1d
 users/{uid}/scans/{id}               status, extracted fields (image in Storage, owner-only)
 users/{uid}/chats/{id}/messages/{id} chat history
 users/{uid}/shares/{id}              doctor summary links, expiry, revoked
