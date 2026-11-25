@@ -22,6 +22,17 @@ export type Medicine = {
   /** e.g. "Every day · 8:00 am" */
   schedule: string;
   pillsLeft?: number;
+  strength: string;
+  form: string;
+  amount: string;
+  food: string;
+  dates: string;
+  reminderTime: string;
+  remindersOn: boolean;
+  notes?: string;
+  fromScan?: boolean;
+  /** Last 7 days, oldest first. */
+  history: { day: string; state: 'taken' | 'missed' | 'skipped' | 'empty' }[];
 };
 
 export type VitalType = 'blood-pressure' | 'blood-sugar' | 'weight' | 'heart-rate';

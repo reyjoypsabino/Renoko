@@ -1,3 +1,4 @@
+import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
@@ -62,10 +63,12 @@ export function MedsScreen() {
 
 function MedicineRow({ medicine }: { medicine: Medicine }) {
   const { colors, radius, spacing } = useAppTheme();
+  const router = useRouter();
   const lowStock = medicine.pillsLeft !== undefined && medicine.pillsLeft <= 10;
 
   return (
     <Pressable
+      onPress={() => router.push({ pathname: '/meds/[id]', params: { id: medicine.id } })}
       accessibilityRole="button"
       accessibilityLabel={`${medicine.name}, ${medicine.schedule}${lowStock ? `, ${medicine.pillsLeft} left` : ''}`}
       style={({ pressed }) => [

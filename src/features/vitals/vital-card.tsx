@@ -1,4 +1,4 @@
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/app-text';
 import { Card } from '@/components/card';
@@ -15,16 +15,19 @@ const vitalIcons: Record<VitalType, IconName> = {
 };
 
 /** Figma "Lists and rows/Vital reading card". Shows readings only; never interprets them as a diagnosis. */
-export function VitalCard({ reading }: { reading: VitalReading }) {
+export function VitalCard({ reading, onPress }: { reading: VitalReading; onPress?: () => void }) {
   const { colors, radius, spacing } = useAppTheme();
   const status =
     reading.inTarget === undefined ? '' : reading.inTarget ? 'In your target range' : 'Outside your target range';
 
   return (
-    <Card
-      accessible
+    <Pressable
+      onPress={onPress}
+      disabled={!onPress}
+      accessibilityRole={onPress ? 'button' : undefined}
       accessibilityLabel={`${reading.label}: ${reading.value} ${reading.unit}, ${reading.takenAtLabel}. ${status}`}
-      style={[styles.card, { padding: spacing.lg, gap: spacing.md }]}>
+      style={({ pressed }) => ({ opacity: pressed ? 0.8 : 1 })}>
+    <Card style={[styles.card, { padding: spacing.lg, gap: spacing.md }]}>
       <View style={[styles.avatar, { backgroundColor: colors.primaryContainer, borderRadius: radius.full }]}>
         <Icon name={vitalIcons[reading.type]} size={20} color="onPrimaryContainer" />
       </View>
@@ -58,6 +61,7 @@ export function VitalCard({ reading }: { reading: VitalReading }) {
       </View>
       <Sparkline values={reading.trend} />
     </Card>
+    </Pressable>
   );
 }
 

@@ -1,4 +1,5 @@
 import { Image } from 'expo-image';
+import { useRouter } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/app-text';
@@ -15,6 +16,7 @@ import { VitalCard } from './vital-card';
 /** Figma iOS "vitals / default" (22:2). */
 export function VitalsScreen() {
   const { spacing } = useAppTheme();
+  const router = useRouter();
   const allInTarget = sampleVitals.every((v) => v.inTarget !== false);
 
   return (
@@ -59,7 +61,11 @@ export function VitalsScreen() {
 
       <View style={{ gap: spacing.md, marginTop: spacing.xl }}>
         {sampleVitals.map((reading) => (
-          <VitalCard key={reading.type} reading={reading} />
+          <VitalCard
+            key={reading.type}
+            reading={reading}
+            onPress={() => router.push({ pathname: '/vitals/[type]', params: { type: reading.type } })}
+          />
         ))}
       </View>
 

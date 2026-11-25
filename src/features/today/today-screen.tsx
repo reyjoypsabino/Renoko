@@ -87,7 +87,7 @@ export function TodayScreen() {
           label="Blood pressure"
           value="Not logged today"
           actionLabel="Log now"
-          onAction={() => router.navigate('/vitals')}
+          onAction={() => router.navigate({ pathname: '/vitals/[type]', params: { type: 'blood-pressure' } })}
         />
       </View>
 

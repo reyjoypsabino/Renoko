@@ -1,9 +1,52 @@
 // Synthetic sample data matching the Figma screens. Never put real patient data here.
 import type { Dose, Medicine, NextDose, UpcomingItem, VitalReading } from './types';
 
+const week = (states: Medicine['history'][number]['state'][]) =>
+  ['T', 'W', 'T', 'F', 'S', 'S', 'M'].map((day, i) => ({ day, state: states[i] }));
+
 export const sampleMedicines: Medicine[] = [
-  { id: 'm1', name: 'Vitamin D 1000 IU', schedule: 'Every day · 8:00 am' },
-  { id: 'm2', name: 'Atorvastatin 20 mg', schedule: 'Every day · 9:00 pm', pillsLeft: 9 },
+  {
+    id: 'm1',
+    name: 'Vitamin D 1000 IU',
+    schedule: 'Every day · 8:00 am',
+    strength: '1000 IU',
+    form: 'capsule',
+    amount: '1 capsule',
+    food: 'With food',
+    dates: 'From Mon, Jul 6 · ongoing',
+    reminderTime: '8:00 am',
+    remindersOn: true,
+    history: week(['taken', 'taken', 'taken', 'taken', 'missed', 'taken', 'taken']),
+  },
+  {
+    id: 'm2',
+    name: 'Atorvastatin 20 mg',
+    schedule: 'Every day · 9:00 pm',
+    pillsLeft: 9,
+    strength: '20 mg',
+    form: 'tablet',
+    amount: '1 tablet',
+    food: 'No preference',
+    dates: 'From Mon, Aug 3 · ongoing',
+    reminderTime: '9:00 pm',
+    remindersOn: true,
+    notes: 'Take at night.',
+    fromScan: true,
+    history: week(['taken', 'taken', 'missed', 'taken', 'taken', 'taken', 'skipped']),
+  },
+];
+
+export const sampleBpTarget = { sysMin: 90, sysMax: 130, diaMin: 60, diaMax: 85 };
+
+/** Newest first. */
+export const sampleBpReadings = [
+  { systolic: 128, diastolic: 82, whenLabel: 'Today, 8:10 am' },
+  { systolic: 132, diastolic: 84, whenLabel: 'Yesterday, 8:05 am' },
+  { systolic: 126, diastolic: 80, whenLabel: 'Mon, 8:20 am' },
+  { systolic: 138, diastolic: 88, whenLabel: 'Sun, 8:00 am' },
+  { systolic: 130, diastolic: 84, whenLabel: 'Sat, 8:15 am' },
+  { systolic: 124, diastolic: 79, whenLabel: 'Fri, 8:10 am' },
+  { systolic: 129, diastolic: 83, whenLabel: 'Thu, 8:05 am' },
 ];
 
 export const sampleReminderQuota = { used: 2, limit: 2 };
