@@ -4,9 +4,9 @@ import { createContext, type ReactNode, useCallback, useContext, useEffect, useM
 import { clearAccountOnDevice, loadPreferences, type Preferences, setOnboarded } from './preferences';
 
 /** How long the splash animation plays at least, so it never flashes. */
-const MIN_SPLASH_MS = 1800;
+const MIN_SPLASH_MS = 3200;
 /** After this, the splash says "Getting things ready…" and shows Emergency. */
-const SLOW_MS = 3500;
+const SLOW_MS = 6000;
 
 type StartupStatus = 'loading' | 'ready' | 'error';
 

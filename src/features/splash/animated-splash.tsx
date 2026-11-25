@@ -65,7 +65,6 @@ export function AnimatedSplash({
   const { width } = useWindowDimensions();
   const reduceMotion = useReducedMotion();
   const s = Math.min(1, width / FRAME_W);
-  const stageLeft = (width - FRAME_W * s) / 2;
 
   // Entrance
   const glow = useSharedValue(0);
@@ -121,7 +120,7 @@ export function AnimatedSplash({
 
   useEffect(() => {
     if (visible) return;
-    exit.value = withTiming(0, { duration: reduceMotion ? 150 : 350, easing: easeOut }, (done) => {
+    exit.value = withTiming(0, { duration: reduceMotion ? 200 : 600, easing: easeOut }, (done) => {
       // Runs on the UI thread; hop back to JS to unmount the splash.
       if (done) scheduleOnRN(onHidden);
     });
@@ -151,16 +150,19 @@ export function AnimatedSplash({
     transform: [{ translateY: (1 - tagline.value) * 8 }],
   }));
 
+  // Hero coordinates come from the Figma frame (x 0-390, y 200-548). They are drawn inside a
+  // stage box that is centred in the space between the brand and the status area.
+  const STAGE_Y = 200;
+  const STAGE_H = 348;
   const at = (x: number, y: number, w: number, h: number) => ({
     position: 'absolute' as const,
-    left: stageLeft + x * s,
-    top: y * s,
+    left: x * s,
+    top: (y - STAGE_Y) * s,
     width: w * s,
     height: h * s,
   });
 
   const showLoading = state === 'slow';
-  const stageTop = insets.top + Math.max(0, 96 * s - 44);
 
   return (
     <Animated.View
@@ -181,12 +183,9 @@ export function AnimatedSplash({
         <Rect x="0" y="0" width="100%" height="100%" fill="url(#bg)" />
       </Svg>
 
-      <View style={{ flex: 1, marginTop: stageTop - 96 * s }}>
-        {/* Brand */}
-        <Animated.View
-          style={[{ position: 'absolute', top: 96 * s, left: 0, right: 0 }, styles.brandRow, brandStyle]}
-          accessibilityRole="header"
-          accessibilityLabel="Renoko">
+      {/* Brand */}
+      <View style={{ paddingTop: insets.top + 52 * s, gap: spacing.md }}>
+        <Animated.View style={[styles.brandRow, brandStyle]} accessibilityRole="header" accessibilityLabel="Renoko">
           <Animated.View style={heartStyle}>
             <BrandHeart size={44 * s} />
           </Animated.View>
@@ -194,37 +193,45 @@ export function AnimatedSplash({
             Renoko
           </AppText>
         </Animated.View>
-        <Animated.View style={[{ position: 'absolute', top: 156 * s, left: 0, right: 0 }, taglineStyle]}>
+        <Animated.View style={taglineStyle}>
           <AppText variant="secondary" weight="semibold" color="onPrimaryContainer" align="center">
             Your daily partner for better health
           </AppText>
         </Animated.View>
+      </View>
 
-        {/* Hero */}
-        <Animated.View style={[at(30, 204, 330, 299), glowStyle]}>
-          <GlowHeart width={330 * s} />
-        </Animated.View>
-        <Animated.View style={[at(90, 518, 210, 30), groundStyle]}>
-          <Svg width={210 * s} height={30 * s} viewBox="0 0 210 30">
-            <Ellipse cx="105" cy="15" rx="105" ry="15" fill={colors.primary} fillOpacity={0.22} />
-          </Svg>
-        </Animated.View>
-        <Animated.View style={[at(61, 200, 268, 314), mascotStyle]}>
-          <Image
-            source={require('@/assets/images/mascot/splash.png')}
-            style={StyleSheet.absoluteFill}
-            contentFit="contain"
-            accessible={false}
-          />
-        </Animated.View>
+      {/* Hero, centred both ways in the remaining space */}
+      <View style={styles.heroArea}>
+        <View style={{ width: FRAME_W * s, height: STAGE_H * s }}>
+          <Animated.View style={[at(30, 204, 330, 299), glowStyle]}>
+            <GlowHeart width={330 * s} />
+          </Animated.View>
+          <Animated.View style={[at(90, 518, 210, 30), groundStyle]}>
+            <Svg width={210 * s} height={30 * s} viewBox="0 0 210 30">
+              <Ellipse cx="105" cy="15" rx="105" ry="15" fill={colors.primary} fillOpacity={0.22} />
+            </Svg>
+          </Animated.View>
+          <Animated.View style={[at(61, 200, 268, 314), mascotStyle]}>
+            <Image
+              source={require('@/assets/images/mascot/splash.png')}
+              style={StyleSheet.absoluteFill}
+              contentFit="contain"
+              contentPosition="center"
+              accessible={false}
+            />
+          </Animated.View>
 
-        {state !== 'error' &&
-          tiles.map((t, i) => <FeatureTile key={t.icon} {...t} at={at} appear={tileIn[i]} drift={drift} index={i} />)}
+          {state !== 'error' &&
+            tiles.map((t, i) => <FeatureTile key={t.icon} {...t} at={at} appear={tileIn[i]} drift={drift} index={i} />)}
+        </View>
       </View>
 
       {/* Status (Figma "status" group) */}
       <View
-        style={[styles.status, { paddingBottom: insets.bottom + spacing.xl, gap: spacing.lg, paddingHorizontal: 17 }]}
+        style={[
+          styles.status,
+          { paddingBottom: insets.bottom + spacing.xl, gap: spacing.lg, paddingHorizontal: 17 },
+        ]}
         accessibilityLiveRegion="polite">
         {showLoading && (
           <View style={[styles.row, { gap: spacing.sm }]}>
@@ -290,6 +297,8 @@ function FeatureTile({
 const styles = StyleSheet.create({
   brandRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
   tile: { borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  heroArea: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingBottom: 24 },
+  // Overlaid at the bottom so the hero stays centred whether or not a message shows.
   status: { position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'stretch' },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
   center: { alignSelf: 'center' },
