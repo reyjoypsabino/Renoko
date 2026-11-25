@@ -8,6 +8,7 @@ import { Card } from '@/components/card';
 import { ListRow } from '@/components/list-row';
 import { Screen, SectionTitle } from '@/components/screen';
 import { sampleAccount } from '@/data/mock';
+import { healthAppName } from '@/lib/health-platform';
 import { useAppTheme } from '@/theme/theme-provider';
 
 /** Figma iOS "profile / hub" (22:273). Opened from the profile chip on Today. */
@@ -65,7 +66,7 @@ export function ProfileScreen() {
         <ListRow
           icon="watch"
           title="Connected devices"
-          subtitle="Apple Health, blood pressure cuff"
+          subtitle={`${healthAppName}, blood pressure cuff`}
           onPress={() => router.push('/vitals/devices')}
           divider={false}
         />

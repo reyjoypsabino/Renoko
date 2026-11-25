@@ -22,8 +22,9 @@ export function Screen({ title, subtitle, toolbar, children, withTabBar = true }
   const { colors, spacing } = useAppTheme();
   const insets = useSafeAreaInsets();
   return (
+    <View style={[styles.fill, { backgroundColor: colors.background }]}>
     <ScrollView
-      style={{ backgroundColor: colors.background }}
+      style={styles.fill}
       contentContainerStyle={{
         paddingTop: insets.top + spacing.sm,
         paddingHorizontal: 17,
@@ -40,6 +41,12 @@ export function Screen({ title, subtitle, toolbar, children, withTabBar = true }
       )}
       <View style={{ marginTop: spacing.lg }}>{children}</View>
     </ScrollView>
+      {/* Edge-to-edge: keep scrolled content from showing under the status bar. */}
+      <View
+        pointerEvents="none"
+        style={[styles.statusBar, { height: insets.top, backgroundColor: colors.background }]}
+      />
+    </View>
   );
 }
 
@@ -56,5 +63,7 @@ export function SectionTitle({ children }: { children: string }) {
 }
 
 const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  statusBar: { position: 'absolute', top: 0, left: 0, right: 0 },
   toolbar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
 });

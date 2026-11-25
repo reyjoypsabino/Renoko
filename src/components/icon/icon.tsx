@@ -18,7 +18,8 @@ type IconProps = {
 /** Replace the hard-coded Figma stroke/fill colors with currentColor so the theme can drive them. */
 function toCurrentColor(xml: string) {
   return xml
-    .replace(/(stroke|fill)="#[0-9A-Fa-f]{3,8}"/g, '$1="currentColor"')
+    // Any color (hex or named like "white"), but keep fill="none".
+    .replace(/(stroke|fill)="(?!none")[^"]+"/g, '$1="currentColor"')
     .replace(/ style="[^"]*"/, '')
     .replace(/ preserveAspectRatio="none"/, '');
 }
