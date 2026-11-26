@@ -66,3 +66,12 @@ export function checkupSubtitle(appointment: Appointment) {
   parts.push(appointment.reminder === 'none' ? 'no reminder' : `reminder ${reminder?.label}`);
   return parts.join(' · ');
 }
+
+/** "Next check-up today / tomorrow / in 7 days", counted in calendar days on this phone. */
+export function nextCheckupTitle(startsAt: Date, now: Date) {
+  const day = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+  const days = Math.round((day(startsAt) - day(now)) / 86_400_000);
+  if (days <= 0) return 'Next check-up today';
+  if (days === 1) return 'Next check-up tomorrow';
+  return `Next check-up in ${days} days`;
+}

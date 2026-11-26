@@ -1,0 +1,222 @@
+rules_version = '2';
+
+// Renoko Firestore rules. Deny by default; a signed-in user reads and writes only users/{their uid}/**.
+// Every document is PHI. Field types and allowed values are checked here, and every schema change must
+// update these rules and firebase/tests/firestore.rules.test.ts in the same change (CLAUDE.md).
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- helpers ----------
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    function data() {
+      return request.resource.data;
+    }
+
+    // Writes must stamp updatedAt with serverTimestamp(); createdAt is set once and never changes.
+    function stampedOnCreate() {
+      return data().createdAt == request.time && data().updatedAt == request.time;
+    }
+
+    function stampedOnUpdate() {
+      return data().createdAt == resource.data.createdAt && data().updatedAt == request.time;
+    }
+
+    function stamped() {
+      return resource == null ? stampedOnCreate() : stampedOnUpdate();
+    }
+
+    function text(value, minLen, maxLen) {
+      return value is string && value.size() >= minLen && value.size() <= maxLen;
+    }
+
+    function optText(map, key, maxLen) {
+      return !(key in map) || map[key] == null || text(map[key], 0, maxLen);
+    }
+
+    function optTimestamp(map, key) {
+      return !(key in map) || map[key] == null || map[key] is timestamp;
+    }
+
+    function isDate(value) {
+      return value is string && value.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isTime(value) {
+      return value is string && value.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$');
+    }
+
+    // Rules have no loops, so check each slot of a list of up to 8 "HH:mm" times.
+    function timeAt(list, i) {
+      return list.size() <= i || isTime(list[i]);
+    }
+
+    function validTimes(list) {
+      return list is list && list.size() >= 1 && list.size() <= 8
+        && timeAt(list, 0) && timeAt(list, 1) && timeAt(list, 2) && timeAt(list, 3)
+        && timeAt(list, 4) && timeAt(list, 5) && timeAt(list, 6) && timeAt(list, 7);
+    }
+
+    function isZone(value) {
+      return text(value, 1, 64);
+    }
+
+    // ---------- users/{uid}: profile, consent, emergency info, targets ----------
+
+    function validEmergency(e) {
+      return e is map
+        && e.keys().hasOnly(['contacts', 'allergies', 'conditions', 'bloodType'])
+        && (!('contacts' in e) || (e.contacts is list && e.contacts.size() <= 10))
+        && optText(e, 'allergies', 500)
+        && optText(e, 'conditions', 500)
+        && optText(e, 'bloodType', 5);
+    }
+
+    function validBpTarget(t) {
+      return t is map
+        && t.keys().hasOnly(['sysMin', 'sysMax', 'diaMin', 'diaMax'])
+        && t.sysMin is number && t.sysMax is number && t.diaMin is number && t.diaMax is number
+        && t.sysMin < t.sysMax && t.diaMin < t.diaMax;
+    }
+
+    function validTargets(t) {
+      return t is map
+        && t.keys().hasOnly(['bloodPressure'])
+        && (!('bloodPressure' in t) || validBpTarget(t.bloodPressure));
+    }
+
+    function validProfile() {
+      let d = data();
+      return d.keys().hasOnly([
+          'firstName', 'region', 'aiConsent', 'dataConsentAt', 'onboardedAt',
+          'emergency', 'targets', 'createdAt', 'updatedAt'
+        ])
+        && d.keys().hasAll(['aiConsent', 'createdAt', 'updatedAt'])
+        && d.aiConsent is bool
+        && optText(d, 'firstName', 50)
+        && (!('region' in d) || d.region == null || d.region.matches('^[A-Z]{2}$'))
+        && optTimestamp(d, 'dataConsentAt')
+        && optTimestamp(d, 'onboardedAt')
+        && (!('emergency' in d) || validEmergency(d.emergency))
+        && (!('targets' in d) || validTargets(d.targets))
+        && stamped();
+    }
+
+    match /users/{uid} {
+      allow read: if isOwner(uid);
+      allow create, update: if isOwner(uid) && validProfile();
+      // Account deletion will run in a Cloud Function (planned) so subcollections and Storage go too.
+      allow delete: if false;
+
+      // ---------- medicines ----------
+      function validMedicine() {
+        let d = data();
+        return d.keys().hasOnly([
+            'name', 'strength', 'form', 'amount', 'food', 'notes', 'times', 'startDate', 'endDate',
+            'remindersOn', 'pillsLeft', 'fromScan', 'timeZone', 'createdAt', 'updatedAt'
+          ])
+          && d.keys().hasAll([
+            'name', 'strength', 'form', 'amount', 'food', 'times', 'startDate',
+            'remindersOn', 'fromScan', 'timeZone', 'createdAt', 'updatedAt'
+          ])
+          && text(d.name, 1, 100)
+          && text(d.strength, 0, 50)
+          && text(d.form, 0, 30)
+          && text(d.amount, 0, 60)
+          && d.food in ['any', 'with', 'without']
+          && optText(d, 'notes', 500)
+          && validTimes(d.times)
+          && isDate(d.startDate)
+          && (!('endDate' in d) || d.endDate == null || isDate(d.endDate))
+          && d.remindersOn is bool
+          && (!('pillsLeft' in d) || d.pillsLeft == null || (d.pillsLeft is int && d.pillsLeft >= 0))
+          && d.fromScan is bool
+          && isZone(d.timeZone)
+          && stamped();
+      }
+
+      match /medicines/{id} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid) && validMedicine();
+      }
+
+      // ---------- doses: what the user did with a scheduled dose ----------
+      // Id is "{medicineId}_{date}_{HHmm}", so the same dose is never recorded twice, even offline.
+      function validDose(id) {
+        let d = data();
+        return d.keys().hasOnly(['medicineId', 'date', 'time', 'state', 'takenAt', 'snoozedUntil', 'updatedAt'])
+          && d.keys().hasAll(['medicineId', 'date', 'time', 'state', 'updatedAt'])
+          && text(d.medicineId, 1, 128)
+          && isDate(d.date)
+          && isTime(d.time)
+          && id == d.medicineId + '_' + d.date + '_' + d.time.replace(':', '')
+          && d.state in ['open', 'taken', 'skipped']
+          && (d.state == 'taken' ? d.takenAt is timestamp : (!('takenAt' in d) || d.takenAt == null))
+          && optTimestamp(d, 'snoozedUntil')
+          && d.updatedAt == request.time;
+      }
+
+      match /doses/{id} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid) && validDose(id);
+      }
+
+      // ---------- appointments ----------
+      function validAppointment() {
+        let d = data();
+        return d.keys().hasOnly(['doctor', 'reason', 'place', 'startsAt', 'timeZone', 'reminder', 'createdAt', 'updatedAt'])
+          && d.keys().hasAll(['doctor', 'startsAt', 'timeZone', 'reminder', 'createdAt', 'updatedAt'])
+          && text(d.doctor, 1, 100)
+          && optText(d, 'reason', 200)
+          && optText(d, 'place', 200)
+          && d.startsAt is timestamp
+          && isZone(d.timeZone)
+          && d.reminder in ['none', '1h', '1d']
+          && stamped();
+      }
+
+      match /appointments/{id} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid) && validAppointment();
+      }
+
+      // ---------- vitals ----------
+      function validVital() {
+        let d = data();
+        return d.keys().hasOnly(['type', 'value', 'systolic', 'diastolic', 'pulse', 'unit', 'measuredAt', 'source', 'sourceLabel', 'createdAt', 'updatedAt'])
+          && d.keys().hasAll(['type', 'unit', 'measuredAt', 'source', 'createdAt', 'updatedAt'])
+          && d.type in ['blood-pressure', 'blood-sugar', 'weight', 'heart-rate', 'blood-oxygen']
+          && (d.type == 'blood-pressure'
+                ? (d.systolic is int && d.systolic >= 40 && d.systolic <= 300
+                   && d.diastolic is int && d.diastolic >= 20 && d.diastolic <= 200
+                   && d.systolic > d.diastolic
+                   && !('value' in d)
+                   && (!('pulse' in d) || d.pulse == null || (d.pulse is int && d.pulse >= 20 && d.pulse <= 300)))
+                : (d.value is number && d.value >= 0 && d.value <= 1000
+                   && !('systolic' in d) && !('diastolic' in d) && !('pulse' in d)))
+          && text(d.unit, 1, 16)
+          && d.measuredAt is timestamp
+          && d.source in ['manual', 'device']
+          && optText(d, 'sourceLabel', 60)
+          && stamped();
+      }
+
+      match /vitals/{id} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid) && validVital();
+      }
+    }
+
+    // Everything else, including any future collection, stays closed until it has its own rules.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

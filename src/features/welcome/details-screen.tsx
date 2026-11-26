@@ -9,7 +9,9 @@ import { Icon } from '@/components/icon/icon';
 import { RegionPicker } from '@/components/region-picker';
 import { TextField } from '@/components/text-field';
 import { getEmergencyNumber, getRegion, regionName } from '@/lib/emergency';
-import { saveFirstName, saveRegion } from '@/lib/preferences';
+import { saveRegion } from '@/lib/preferences';
+import { updateProfile } from '@/services/db/user-data';
+import { useSession } from '@/lib/session';
 import { useAppTheme } from '@/theme/theme-provider';
 
 import { OnboardingScreen } from './onboarding-screen';
@@ -18,7 +20,9 @@ import { OnboardingScreen } from './onboarding-screen';
 export function DetailsScreen() {
   const router = useRouter();
   const { colors, radius, spacing } = useAppTheme();
-  const [name, setName] = useState('');
+  // Prefilled from Google when the user signed in with it, so they do not type it again (WCAG 3.3.7).
+  const { user } = useSession();
+  const [name, setName] = useState(user?.givenName ?? '');
   const [region, setRegion] = useState(getRegion());
   const [picking, setPicking] = useState(false);
 
@@ -29,8 +33,9 @@ export function DetailsScreen() {
   };
 
   const next = async () => {
-    await saveFirstName(name);
-    // Save the region on the device even if the user kept the detected one, so it works offline.
+    const firstName = name.trim();
+    updateProfile({ firstName: firstName || null, region: region ?? null });
+    // Also keep the region on the device, so the emergency number works signed out and offline.
     if (region) await saveRegion(region);
     router.push('/welcome/done');
   };

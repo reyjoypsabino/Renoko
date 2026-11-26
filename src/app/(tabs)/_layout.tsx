@@ -1,10 +1,23 @@
 import { Tabs } from 'expo-router/js-tabs';
+import { useEffect } from 'react';
 
 import { TabBar } from '@/components/tab-bar';
+import { syncReminders } from '@/features/today/dose-store';
+import { prepareReminders, useReminderTaps } from '@/lib/reminders';
 import { useAppTheme } from '@/theme/theme-provider';
 
 export default function TabsLayout() {
   const { colors } = useAppTheme();
+
+  // Signed in: ask for notification permission once, schedule today's reminders, and open the
+  // reminder screen when the user taps a notification.
+  useEffect(() => {
+    prepareReminders().then((ok) => {
+      if (ok) void syncReminders();
+    });
+  }, []);
+  useReminderTaps();
+
   return (
     <Tabs
       tabBar={(props) => <TabBar {...props} />}

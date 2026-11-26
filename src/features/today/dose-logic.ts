@@ -12,6 +12,9 @@ export function formatTime(date: Date) {
   return `${h % 12 === 0 ? 12 : h % 12}:${m} ${h < 12 ? 'am' : 'pm'}`;
 }
 
+const hhmm = (date: Date) =>
+  `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+
 const isOpen = (d: Dose) => d.state === 'next' || d.state === 'upcoming';
 
 /**
@@ -36,7 +39,7 @@ export function markTaken(doses: Dose[], id: string, now: Date): Dose[] {
   return assignNext(
     doses.map((d) =>
       d.id === id && d.state !== 'taken'
-        ? { ...d, state: 'taken', detail: `${d.detail} · taken ${formatTime(now)}`, snoozedUntil: undefined }
+        ? { ...d, state: 'taken', detail: `${d.detail} · taken ${formatTime(now)}`, snoozedUntil: undefined, snoozeAt: undefined }
         : d,
     ),
   );
@@ -44,7 +47,7 @@ export function markTaken(doses: Dose[], id: string, now: Date): Dose[] {
 
 export function skipDose(doses: Dose[], id: string): Dose[] {
   return assignNext(
-    doses.map((d) => (d.id === id && isOpen(d) ? { ...d, state: 'skipped', snoozedUntil: undefined } : d)),
+    doses.map((d) => (d.id === id && isOpen(d) ? { ...d, state: 'skipped', snoozedUntil: undefined, snoozeAt: undefined } : d)),
   );
 }
 
@@ -63,6 +66,17 @@ export function snoozeDose(doses: Dose[], id: string, now: Date, minutes = SNOOZ
   return doses.map((d) => {
     if (d.id !== id || !isOpen(d)) return d;
     const from = Math.max(now.getTime(), scheduledToday(d.scheduledAt, now).getTime());
-    return { ...d, snoozedUntil: formatTime(new Date(from + minutes * 60_000)) };
+    const until = new Date(from + minutes * 60_000);
+    return { ...d, snoozedUntil: formatTime(until), snoozeAt: hhmm(until) };
   });
+}
+
+/**
+ * When the phone should show this dose's reminder today: the snooze time if snoozed, otherwise the
+ * scheduled time. Undefined when the dose is no longer open or that time has already passed.
+ */
+export function doseReminderAt(dose: Dose, now: Date): Date | undefined {
+  if (!isOpen(dose)) return undefined;
+  const at = scheduledToday(dose.snoozeAt ?? dose.scheduledAt, now);
+  return at.getTime() > now.getTime() ? at : undefined;
 }

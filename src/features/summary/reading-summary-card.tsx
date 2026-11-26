@@ -76,7 +76,7 @@ export function ReadingSummaryCard({ summary: s, onPress }: { summary: ReadingSu
               readings in your target range{s.note ? `. ${s.note}` : ''}
             </>
           ) : (
-            `${total} readings`
+            `${total} ${total === 1 ? 'reading' : 'readings'}`
           )}
         </AppText>
         <AppText variant="secondary" color="onSurfaceVariant">
@@ -87,7 +87,7 @@ export function ReadingSummaryCard({ summary: s, onPress }: { summary: ReadingSu
           <View style={[styles.row, { gap: spacing.sm }]}>
             <Icon name={allIn ? 'check' : 'alert'} size={18} color={allIn ? 'success' : 'warning'} />
             <AppText variant="secondary" weight="semibold" color={allIn ? 'success' : 'warning'}>
-              {allIn ? 'All in your target range' : `${s.above} above your target`}
+              {allIn ? 'All in your target range' : `${s.outside} outside your target`}
             </AppText>
           </View>
         ) : (

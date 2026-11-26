@@ -2,36 +2,54 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { AppearancePicker, appearanceLabel } from '@/components/appearance-picker';
 import { AppText } from '@/components/app-text';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
+import { EmptyState } from '@/components/empty-state';
 import { Icon } from '@/components/icon/icon';
 import { ListRow } from '@/components/list-row';
+import { MascotBanner } from '@/components/mascot-banner';
 import { PlusBadge } from '@/components/plus-badge';
 import { ProfileChip } from '@/components/profile-chip';
 import { QuickLogTile } from '@/components/quick-log-tile';
 import { Screen, SectionTitle } from '@/components/screen';
 import { checkupSubtitle, upcomingCheckups } from '@/features/checkups/checkup-logic';
 import { useAppointments } from '@/features/checkups/checkup-store';
-import { sampleProfile, sampleUpcoming, sampleWater } from '@/data/mock';
+import { weekSubtitle } from '@/features/summary/summary-logic';
+import { useWeekSummary } from '@/features/summary/summary-store';
+import { bpTodayLabel } from '@/features/vitals/vitals-logic';
+import { displayName } from '@/lib/display-name';
+import { useSession } from '@/lib/session';
+import { useMedicineRecords, useVitalRecords } from '@/services/db/user-data';
 import { useAppTheme } from '@/theme/theme-provider';
 
 import { nextDose } from './dose-logic';
 import { DoseRow } from './dose-row';
 import { doseActions, useDoses } from './dose-store';
 import { NextDoseCard } from './next-dose-card';
+import { greetingText, greetingTitle } from './today-greeting';
+
+/** Water is planned: the count lives only on this screen and is not saved yet. */
+const WATER_GOAL = 8;
 
 function todayLabel(date = new Date()) {
   return date.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
 }
 
-/** Figma iOS "today / populated" (19:3). Uses sample data until Firestore is wired up. */
+/** Figma iOS "today / populated" (19:3). Doses and check-ups come from Firestore (cached, works offline). */
 export function TodayScreen() {
   const router = useRouter();
-  const { spacing, colors } = useAppTheme();
+  const { spacing, colors, appearance } = useAppTheme();
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
   const doses = useDoses();
-  const [water, setWater] = useState(sampleWater.glasses);
+  const { user, profile } = useSession();
+  const chip = displayName(profile?.firstName, user?.email);
+  const [water, setWater] = useState(0);
+  const medicines = useMedicineRecords();
+  const week = useWeekSummary();
   const appointments = useAppointments();
+  const vitals = useVitalRecords();
   const [now] = useState(() => new Date());
   const nextCheckup = upcomingCheckups(appointments, now)[0];
 
@@ -44,17 +62,25 @@ export function TodayScreen() {
       title="Today"
       subtitle={todayLabel()}
       toolbar={
-        <ProfileChip name={sampleProfile.name} initial={sampleProfile.initial} onPress={() => router.push('/profile')} />
+        <ProfileChip name={chip.name} initial={chip.initial} onPress={() => router.push('/profile')} />
       }
       actions={
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Display settings"
+            accessibilityLabel={`Appearance: ${appearanceLabel(appearance)}`}
+            accessibilityHint="Choose light, dark or the same as your phone"
+            onPress={() => setAppearanceOpen(true)}
             hitSlop={10}
             style={styles.iconButton}>
             <Icon name="sun" size={24} color="primary" />
           </Pressable>
       }>
+      <MascotBanner
+        mascot="today"
+        title={greetingTitle(now, profile?.firstName)}
+        text={greetingText(doses, medicines.length > 0)}
+        style={{ marginBottom: spacing.md }}
+      />
       {next && (
         <NextDoseCard
           dose={next}
@@ -65,31 +91,50 @@ export function TodayScreen() {
       )}
 
       <SectionTitle>{"Today's schedule"}</SectionTitle>
-      <Card>
-        {doses.map((dose) => (
-          <DoseRow
-            key={dose.id}
-            dose={dose}
-            onTakeNow={(d) => doseActions.take(d.id)}
-            onOpen={dose.state === 'next' ? () => openReminder(dose.id) : undefined}
+      {doses.length > 0 ? (
+        <Card>
+          {doses.map((dose) => (
+            <DoseRow
+              key={dose.id}
+              dose={dose}
+              onTakeNow={(d) => doseActions.take(d.id)}
+              onOpen={dose.state === 'next' ? () => openReminder(dose.id) : undefined}
+            />
+          ))}
+        </Card>
+      ) : medicines.length === 0 ? (
+        <EmptyState
+          mascot="reminder"
+          title="No medicines yet"
+          text="Add your first medicine and Renoko will remind you when it is time to take it.">
+          <Button
+            label="Add medicine"
+            icon="plus"
+            block
+            onPress={() => router.push('/scan')}
+            accessibilityHint="Scan a prescription or choose a photo"
+            style={{ marginTop: spacing.sm }}
           />
-        ))}
-      </Card>
+        </EmptyState>
+      ) : (
+        <EmptyState title="Nothing due today" text="None of your medicines are scheduled for today." />
+      )}
 
       <SectionTitle>Quick log</SectionTitle>
       <View style={[styles.tiles, { gap: spacing.md }]}>
         <QuickLogTile
           icon="drop"
           label="Water"
-          value={`${water} of ${sampleWater.goal} glasses`}
-          emphasized
+          value={`${water} of ${WATER_GOAL} glasses`}
+          note="Not saved yet"
+          emphasized={water > 0}
           actionLabel="+1 glass"
           onAction={() => setWater((w) => w + 1)}
         />
         <QuickLogTile
           icon="heart"
           label="Blood pressure"
-          value="Not logged today"
+          value={bpTodayLabel(vitals, new Date())}
           actionLabel="Log now"
           onAction={() => router.navigate({ pathname: '/vitals/[type]', params: { type: 'blood-pressure' } })}
         />
@@ -97,23 +142,30 @@ export function TodayScreen() {
 
       <SectionTitle>Coming up</SectionTitle>
       <View style={{ backgroundColor: colors.background }}>
-        {nextCheckup && (
+        {nextCheckup ? (
           <ListRow
             icon="calendar"
             title={`Check-up with ${nextCheckup.doctor}`}
             subtitle={checkupSubtitle(nextCheckup)}
             onPress={() => router.navigate({ pathname: '/meds', params: { tab: 'checkups' } })}
           />
-        )}
-        {sampleUpcoming.map((item) => (
+        ) : (
           <ListRow
-            key={item.id}
-            icon={item.kind === 'appointment' ? 'calendar' : 'chart-bars'}
-            title={item.title}
-            subtitle={item.subtitle}
-            onPress={item.kind === 'weekly-summary' ? () => router.push('/summary') : () => {}}
+            icon="calendar"
+            title="No check-ups yet"
+            subtitle="Add your next doctor visit"
+            onPress={() => router.navigate({ pathname: '/meds', params: { tab: 'checkups' } })}
           />
-        ))}
+        )}
+        {/* Built from the doses the user saved; hidden until they have a medicine. */}
+        {medicines.length > 0 && (
+          <ListRow
+            icon="chart-bars"
+            title="Your week"
+            subtitle={weekSubtitle(week.days)}
+            onPress={() => router.push('/summary')}
+          />
+        )}
       </View>
 
       <Card style={{ marginTop: spacing.xl, padding: spacing.lg, gap: spacing.sm }}>
@@ -129,6 +181,7 @@ export function TodayScreen() {
           style={{ marginTop: spacing.sm }}
         />
       </Card>
+      <AppearancePicker visible={appearanceOpen} onClose={() => setAppearanceOpen(false)} />
     </Screen>
   );
 }

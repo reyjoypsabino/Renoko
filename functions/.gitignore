@@ -1,0 +1,5 @@
+node_modules/
+lib/
+# Local emulator secrets (ANTHROPIC_API_KEY). Never commit.
+.secret.local
+.env*

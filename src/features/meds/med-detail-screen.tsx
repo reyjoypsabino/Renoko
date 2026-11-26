@@ -1,5 +1,4 @@
 import { useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
 import { Pressable, StyleSheet, Switch, View } from 'react-native';
 
 import { AppText } from '@/components/app-text';
@@ -9,15 +8,24 @@ import { Card } from '@/components/card';
 import { DoseDot } from '@/components/dose-dot';
 import { Icon } from '@/components/icon/icon';
 import { Screen } from '@/components/screen';
-import { sampleMedicines } from '@/data/mock';
+import { setMedicineReminders } from '@/services/db/user-data';
 import { useAppTheme } from '@/theme/theme-provider';
+
+import { useMedicines, useReminderQuota } from './medicine-store';
 
 /** Figma iOS "meds / detail" (21:290). Shows the user's own instructions; never suggests dose changes. */
 export function MedDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { colors, spacing } = useAppTheme();
-  const med = sampleMedicines.find((m) => m.id === id);
-  const [remind, setRemind] = useState(med?.remindersOn ?? false);
+  const med = useMedicines().find((m) => m.id === id);
+  const quota = useReminderQuota();
+  const remind = med?.remindersOn ?? false;
+  // Free plan: turning on another reminder is blocked once the limit is used (Renoko Plus is planned).
+  const blocked = !remind && quota.full;
+  const setRemind = (on: boolean) => {
+    if (!med || (on && blocked)) return;
+    setMedicineReminders(med.id, on);
+  };
 
   if (!med) {
     return (
@@ -65,12 +73,17 @@ export function MedDetailScreen() {
           <View style={styles.flex}>
             <AppText>Remind me</AppText>
             <AppText variant="secondary" color="onSurfaceVariant">
-              {remind ? `Alerts at ${med.reminderTime}` : 'Reminders are off'}
+              {remind
+                ? `Alerts at ${med.reminderTime}`
+                : blocked
+                  ? `You are using ${quota.used} of ${quota.limit} free reminders. Turn one off, or get Renoko Plus.`
+                  : 'Reminders are off'}
             </AppText>
           </View>
           <Switch
             value={remind}
             onValueChange={setRemind}
+            disabled={blocked}
             accessibilityLabel="Remind me"
             trackColor={{ true: colors.primary, false: colors.divider }}
             thumbColor={colors.surface}
@@ -129,7 +142,7 @@ export function MedDetailScreen() {
 
         <Banner text="Renoko does not check how medicines work together. Ask your pharmacist or doctor about doses, missed doses, and mixing medicines." />
 
-        <Button label="Pause reminders" variant="outlined" block onPress={() => setRemind(false)} />
+        {remind && <Button label="Pause reminders" variant="outlined" block onPress={() => setRemind(false)} />}
         <DeleteButton />
       </View>
     </Screen>

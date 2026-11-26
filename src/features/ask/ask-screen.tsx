@@ -15,29 +15,39 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText } from '@/components/app-text';
+import { Button } from '@/components/button';
+import { Card } from '@/components/card';
 import { EmergencyCard } from '@/components/emergency-card';
 import { Icon } from '@/components/icon/icon';
 import { tabBarBottomSpace } from '@/components/tab-bar';
-import { getEmergencyNumber } from '@/lib/emergency';
+import { getCrisisLine, getEmergencyNumber } from '@/lib/emergency';
+import { askAssistant, basedOnLabel, type AssistantResult, type AssistantTurn } from '@/services/ai';
+import { setAiConsent } from '@/services/db/user-data';
 import { useAppTheme } from '@/theme/theme-provider';
 
 import { checkRedFlags } from './red-flags';
 
 type Message =
-  | { id: string; from: 'user' | 'renoko'; text: string }
-  | { id: string; from: 'emergency'; crisis: boolean };
+  | { id: string; from: 'user'; text: string }
+  | { id: string; from: 'renoko'; text: string; basedOn?: string }
+  | { id: string; from: 'emergency'; crisis: boolean }
+  | { id: string; from: 'typing' }
+  /** AI help is off; `question` is sent again once the user turns it on. */
+  | { id: string; from: 'consent'; question: string };
 
 const starters = ['Headache', 'Fever', 'Dizzy', 'Stomach ache', 'Cough'];
 
 const greeting =
-  'Hi, I am Renoko. I am an AI assistant, not a doctor. Tell me how you feel, and I will share general guidance.';
+  'Hi, I am Renoko, an AI assistant, not a doctor. I can explain health topics in plain words, help you understand the medicines, readings and check-ups saved in Renoko, and suggest simple things to try at home. I do not diagnose or change doses.';
 
-// The AI backend (Cloud Function) is not connected yet. Until it is, the app says so plainly
-// instead of inventing an answer. Never show an unchecked model reply here.
-const notConnectedReply =
-  'Thanks for telling me. The Renoko assistant is not connected yet, so I cannot answer. If you feel unwell, contact your doctor or pharmacist. If it feels urgent, use the Emergency button.';
+/** How many earlier messages go with each question, so follow-ups make sense. */
+const HISTORY_TURNS = 12;
 
-/** Figma iOS "chat / starters" (20:216) plus red-flag escalation from "chat / redflag". */
+/**
+ * Figma iOS "chat / starters" (20:216) plus red-flag escalation from "chat / redflag".
+ * Replies come from the askRenoko Cloud Function, which runs its own red-flag rules, the model and an
+ * output check. The same rules also run here first, so emergencies escalate offline, with no network.
+ */
 export function AskScreen() {
   const { colors, radius, spacing } = useAppTheme();
   const insets = useSafeAreaInsets();
@@ -45,30 +55,90 @@ export function AskScreen() {
   const nextId = useRef(0);
   const [draft, setDraft] = useState('');
   const [messages, setMessages] = useState<Message[]>([]);
+  const [busy, setBusy] = useState(false);
+
+  const scrollToEnd = () => requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
+  const newId = () => String(nextId.current++);
+
+  const toMessage = (r: AssistantResult, question: string): Message => {
+    const id = newId();
+    switch (r.kind) {
+      case 'answer':
+        return { id, from: 'renoko', text: r.reply, basedOn: basedOnLabel(r.used) };
+      case 'urgent':
+      case 'crisis':
+        Keyboard.dismiss();
+        return { id, from: 'emergency', crisis: r.kind === 'crisis' };
+      case 'consent':
+        return { id, from: 'consent', question };
+      case 'unavailable':
+        return { id, from: 'renoko', text: r.reply };
+    }
+  };
+
+  /** Ask the function, showing "thinking" until the result replaces it. */
+  const ask = async (question: string, history: AssistantTurn[]) => {
+    const typingId = newId();
+    setBusy(true);
+    setMessages((m) => [...m, { id: typingId, from: 'typing' }]);
+    scrollToEnd();
+    const result = await askAssistant(question, history);
+    setMessages((m) => m.map((x) => (x.id === typingId ? toMessage(result, question) : x)));
+    setBusy(false);
+    scrollToEnd();
+  };
 
   const send = (text: string) => {
     const trimmed = text.trim();
-    if (!trimmed) return;
-    const flags = checkRedFlags(trimmed);
-    const id = String(nextId.current++);
-    setMessages((m) => [
-      ...m,
-      { id: `${id}-u`, from: 'user', text: trimmed },
-      flags.urgent
-        ? { id: `${id}-e`, from: 'emergency', crisis: flags.crisis }
-        : { id: `${id}-r`, from: 'renoko', text: notConnectedReply },
-    ]);
+    if (!trimmed || busy) return;
     setDraft('');
-    // Close the keyboard so the emergency card and its Call button are fully visible.
-    if (flags.urgent) Keyboard.dismiss();
-    requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
+    const flags = checkRedFlags(trimmed);
+    setMessages((m) => [...m, { id: newId(), from: 'user', text: trimmed }]);
+    if (flags.urgent) {
+      // Never wait for the network: show the emergency card at once.
+      setMessages((m) => [...m, { id: newId(), from: 'emergency', crisis: flags.crisis }]);
+      // Close the keyboard so the emergency card and its Call button are fully visible.
+      Keyboard.dismiss();
+      scrollToEnd();
+      return;
+    }
+    const history: AssistantTurn[] = messages
+      .filter((m): m is Extract<Message, { from: 'user' | 'renoko' }> => m.from === 'user' || m.from === 'renoko')
+      .slice(-HISTORY_TURNS)
+      .map((m) => ({ from: m.from, text: m.text }));
+    void ask(trimmed, history);
   };
 
+  const turnOnAi = async (consentId: string, question: string) => {
+    setBusy(true);
+    try {
+      await setAiConsent(true);
+    } catch {
+      setBusy(false);
+      setMessages((m) => [
+        ...m,
+        { id: newId(), from: 'renoko', text: 'I could not turn on AI help. Check your internet connection and try again.' },
+      ]);
+      return;
+    }
+    setMessages((m) => m.filter((x) => x.id !== consentId));
+    void ask(question, []);
+  };
+
+  const keepAiOff = (consentId: string) =>
+    setMessages((m) => [
+      ...m.filter((x) => x.id !== consentId),
+      {
+        id: newId(),
+        from: 'renoko',
+        text: 'Okay, AI help stays off. You can turn it on any time in Profile, under Privacy. The Emergency button always works.',
+      },
+    ]);
+
   const showUrgent = () => {
-    const id = nextId.current++;
-    setMessages((m) => [...m, { id: `${id}-e`, from: 'emergency', crisis: false }]);
+    setMessages((m) => [...m, { id: newId(), from: 'emergency', crisis: false }]);
     Keyboard.dismiss();
-    requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
+    scrollToEnd();
   };
 
   return (
@@ -128,22 +198,41 @@ export function AskScreen() {
             ))}
           </View>
         )}
-        {messages.map((m) =>
-          m.from === 'emergency' ? (
-            <View key={m.id} accessibilityLiveRegion="assertive">
-              <EmergencyCard title={m.crisis ? 'You are not alone' : 'This may be urgent'} />
-              {m.crisis && (
-                <AppText style={{ marginTop: spacing.sm }}>
-                  Please call emergency services or a crisis line now. If you can, stay with someone you trust.
-                </AppText>
-              )}
-            </View>
-          ) : m.from === 'user' ? (
-            <UserBubble key={m.id} text={m.text} />
-          ) : (
-            <RenokoBubble key={m.id} text={m.text} />
-          ),
-        )}
+        {messages.map((m) => {
+          switch (m.from) {
+            case 'emergency':
+              return (
+                <View key={m.id} accessibilityLiveRegion="assertive">
+                  <EmergencyCard title={m.crisis ? 'You are not alone' : 'This may be urgent'} />
+                  {m.crisis && <CrisisHelp />}
+                </View>
+              );
+            case 'user':
+              return <UserBubble key={m.id} text={m.text} />;
+            case 'renoko':
+              return <RenokoBubble key={m.id} text={m.text} note={m.basedOn} />;
+            case 'typing':
+              return <RenokoBubble key={m.id} text="Thinking…" live />;
+            case 'consent':
+              return (
+                <Card key={m.id} style={{ padding: spacing.lg, gap: spacing.md }}>
+                  <AppText variant="section" accessibilityRole="header">
+                    Turn on AI help?
+                  </AppText>
+                  <AppText>
+                    To answer, Renoko sends your question and a short summary of your medicines, today&apos;s doses,
+                    readings, check-ups, allergies and conditions to an AI service. Your name, email and contacts are
+                    not sent.
+                  </AppText>
+                  <AppText variant="secondary" color="onSurfaceVariant">
+                    You can turn this off any time in Profile, under Privacy.
+                  </AppText>
+                  <Button label="Turn on AI help" block busy={busy} onPress={() => turnOnAi(m.id, m.question)} />
+                  <Button label="Not now" variant="text" block disabled={busy} onPress={() => keepAiOff(m.id)} />
+                </Card>
+              );
+          }
+        })}
       </ScrollView>
 
       {/* Figma "Chat/Composer" */}
@@ -191,8 +280,9 @@ export function AskScreen() {
             onPress={() => send(draft)}
             accessibilityRole="button"
             accessibilityLabel="Send"
-            disabled={!draft.trim()}
-            style={[styles.send, { backgroundColor: colors.primary, opacity: draft.trim() ? 1 : 0.5 }]}>
+            disabled={!draft.trim() || busy}
+            accessibilityState={{ disabled: !draft.trim() || busy, busy }}
+            style={[styles.send, { backgroundColor: colors.primary, opacity: draft.trim() && !busy ? 1 : 0.5 }]}>
             <Icon name="send" size={22} color="onPrimary" />
           </Pressable>
         </View>
@@ -201,18 +291,53 @@ export function AskScreen() {
   );
 }
 
+/** Crisis line for the user's region (works offline: it only opens the dialer). */
+function CrisisHelp() {
+  const { spacing } = useAppTheme();
+  const line = getCrisisLine();
+  return (
+    <View style={{ marginTop: spacing.sm, gap: spacing.sm }}>
+      <AppText>
+        {line
+          ? `You can talk to someone now. ${line.name} is free and listens without judging.`
+          : 'Please call emergency services now.'}{' '}
+        If you can, stay with someone you trust.
+      </AppText>
+      {line && (
+        <Button
+          label={`Call ${line.number}`}
+          icon="phone"
+          variant="outlined"
+          block
+          onPress={() => Linking.openURL(`tel:${line.number.replace(/\s/g, '')}`)}
+          accessibilityHint={`Calls ${line.name}`}
+        />
+      )}
+    </View>
+  );
+}
+
 /** Figma "Chat/Chat bubble A" (Renoko, with avatar). */
-function RenokoBubble({ text }: { text: string }) {
+function RenokoBubble({ text, note, live }: { text: string; note?: string; live?: boolean }) {
   const { colors, radius, spacing } = useAppTheme();
   return (
-    <View style={[styles.bubbleRow, { gap: spacing.sm }]} accessible accessibilityLabel={`Renoko says: ${text}`}>
+    <View
+      style={[styles.bubbleRow, { gap: spacing.sm }]}
+      accessible
+      accessibilityLabel={`Renoko says: ${text}${note ? ` ${note}` : ''}`}
+      accessibilityLiveRegion={live ? 'polite' : undefined}>
       <Image source={require('@/assets/images/mascot/avatar-face.png')} style={styles.avatar} accessible={false} />
       <View
         style={[
           styles.bubble,
-          { backgroundColor: colors.surface, borderColor: colors.divider, borderRadius: radius.lg, padding: 15 },
+          { backgroundColor: colors.surface, borderColor: colors.divider, borderRadius: radius.lg, padding: 15, gap: spacing.sm },
         ]}>
-        <AppText>{text}</AppText>
+        <AppText color={live ? 'onSurfaceVariant' : undefined}>{text}</AppText>
+        {note && (
+          <AppText variant="secondary" color="onSurfaceVariant">
+            {note}
+          </AppText>
+        )}
       </View>
     </View>
   );

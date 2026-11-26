@@ -16,7 +16,7 @@ const doneLabel = { taken: 'You already marked this dose as taken.', skipped: 'Y
 
 /**
  * Figma iOS "meds / r-due" (21:385): the full-screen reminder for one dose.
- * Opened from Today now; PLANNED: a reminder notification opens renoko://reminder/{doseId}.
+ * Opened from Today, or by tapping a reminder notification (src/lib/reminders.ts).
  * The notification itself only says "You have a reminder"; the medicine shows here, after the app opens.
  */
 export function DoseReminderScreen() {

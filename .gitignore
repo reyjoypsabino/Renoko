@@ -30,8 +30,10 @@ yarn-error.*
 .DS_Store
 *.pem
 
-# local env files
-.env*.local
+# local env files: secrets and per-machine config. Only the blank template is committed.
+.env
+.env.*
+!.env.example
 
 # typescript
 *.tsbuildinfo
@@ -41,3 +43,17 @@ example
 # generated native folders
 /ios
 /android
+
+# Firebase emulator
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+*-debug.log
+.firebase/
+
+# Cloud Functions build output and local secrets (see functions/.gitignore)
+functions/lib/
+functions/.secret.local
+
+# Prescription scan eval data downloaded from Hugging Face (no license to redistribute)
+scan-eval-data/

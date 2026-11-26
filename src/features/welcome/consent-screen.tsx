@@ -9,7 +9,7 @@ import { Card } from '@/components/card';
 import { CheckboxRow } from '@/components/checkbox-row';
 import { Icon } from '@/components/icon/icon';
 import { getEmergencyNumber } from '@/lib/emergency';
-import { saveAiConsent } from '@/lib/preferences';
+import { updateProfile } from '@/services/db/user-data';
 import { useAppTheme } from '@/theme/theme-provider';
 
 import { OnboardingScreen } from './onboarding-screen';
@@ -31,7 +31,8 @@ export function ConsentScreen() {
   const next = async () => {
     setTried(true);
     if (missing) return;
-    await saveAiConsent(ai);
+    // Saved to the user's profile; the AI backend (planned) checks it before any chat call.
+    updateProfile({ aiConsent: ai, dataConsentAt: new Date() });
     router.push('/welcome/details');
   };
 

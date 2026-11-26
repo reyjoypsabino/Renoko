@@ -2,6 +2,7 @@ export type DoseState = 'taken' | 'missed' | 'skipped' | 'next' | 'upcoming';
 
 export type Dose = {
   id: string;
+  medicineId: string;
   medicineName: string;
   /** e.g. "8:00 am · 1 tablet · taken 8:02 am" */
   detail: string;
@@ -14,6 +15,8 @@ export type Dose = {
   state: DoseState;
   /** e.g. "8:10 pm" while a snooze is active. */
   snoozedUntil?: string;
+  /** Same moment as snoozedUntil, as local "HH:mm", for scheduling the reminder. */
+  snoozeAt?: string;
 };
 
 export type Medicine = {
@@ -68,9 +71,3 @@ export type Appointment = {
   reminder: ReminderOffset;
 };
 
-export type UpcomingItem = {
-  id: string;
-  kind: 'appointment' | 'weekly-summary';
-  title: string;
-  subtitle: string;
-};

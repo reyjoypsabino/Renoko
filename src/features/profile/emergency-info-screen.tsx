@@ -6,19 +6,23 @@ import { Card } from '@/components/card';
 import { Icon } from '@/components/icon/icon';
 import { ListRow } from '@/components/list-row';
 import { Screen, SectionTitle } from '@/components/screen';
-import { sampleEmergencyInfo } from '@/data/mock';
-import { getEmergencyNumber, getRegion } from '@/lib/emergency';
+import { getEmergencyNumber, getRegion, regionName } from '@/lib/emergency';
+import { useProfile } from '@/services/db/user-data';
 import { useAppTheme } from '@/theme/theme-provider';
 
 /**
- * Figma iOS "profile / emergency" (22:377). This info must stay on the device and work
- * offline with no sign-in (CLAUDE.md safety rules); it is PHI, so never log it.
+ * Figma iOS "profile / emergency" (22:377). Contacts and medical info live in the user's Firestore profile
+ * (users/{uid}.emergency, cached on the phone so it works offline). The emergency number and call button never
+ * depend on this: they work signed out and offline (CLAUDE.md safety rules). PHI: never log it.
+ * PLANNED: editing contacts and medical info.
  */
 export function EmergencyInfoScreen() {
   const { spacing } = useAppTheme();
-  const info = sampleEmergencyInfo;
+  const info = useProfile()?.emergency;
+  const contacts = info?.contacts ?? [];
   const region = getRegion();
-  const regionName = region ? (new Intl.DisplayNames(undefined, { type: 'region' }).of(region) ?? region) : 'Unknown';
+  // Intl.DisplayNames is not available in Hermes on Android, so use the app's own region table.
+  const regionLabel = region ? regionName(region) : 'Unknown';
 
   return (
     <Screen title="Emergency" back withTabBar={false}>
@@ -26,7 +30,7 @@ export function EmergencyInfoScreen() {
       <Card>
         <ListRow
           title="Region"
-          subtitle={`${regionName} · ${getEmergencyNumber()}. Saved on this phone, works offline`}
+          subtitle={`${regionLabel} · ${getEmergencyNumber()}. Saved on this phone, works offline`}
           onPress={() => {}}
           divider={false}
         />
@@ -34,7 +38,7 @@ export function EmergencyInfoScreen() {
 
       <SectionTitle>Emergency contacts</SectionTitle>
       <Card>
-        {info.contacts.map((c) => (
+        {contacts.map((c) => (
           <ListRow key={c.name} initial={c.name[0]} title={c.name} subtitle={`${c.relation} · ${c.phone}`} onPress={() => {}} />
         ))}
         <ListRow icon="plus" title="Add a contact" onPress={() => {}} chevron={false} divider={false} />
@@ -45,9 +49,9 @@ export function EmergencyInfoScreen() {
       <Card style={[styles.row, { padding: spacing.lg }]}>
         <View style={[styles.flex, { gap: spacing.sm }]}>
           {[
-            ['Allergies', info.allergies],
-            ['Conditions', info.conditions],
-            ['Blood type', info.bloodType],
+            ['Allergies', info?.allergies || 'Not added'],
+            ['Conditions', info?.conditions || 'Not added'],
+            ['Blood type', info?.bloodType || 'Not added'],
           ].map(([label, value]) => (
             <View key={label} accessible accessibilityLabel={`${label}: ${value}`}>
               <AppText variant="secondary" color="onSurfaceVariant">

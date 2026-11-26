@@ -1,15 +1,28 @@
 import { Image } from 'expo-image';
-import { useRouter } from 'expo-router';
+import { Redirect, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import Animated, { FadeInDown, ReduceMotion, ZoomIn } from 'react-native-reanimated';
 
 import { AppText } from '@/components/app-text';
 import { Banner } from '@/components/banner';
+import { BottomSheet } from '@/components/bottom-sheet';
 import { BrandHeart } from '@/components/brand-heart';
 import { Button } from '@/components/button';
 import { Icon, type IconName } from '@/components/icon/icon';
-import { authPreviewMode } from '@/services/auth';
+import { TextField } from '@/components/text-field';
+import { useSession } from '@/lib/session';
+import {
+  GoogleSignInError,
+  googleUsesEmulatorAccounts,
+  isValidEmail,
+  signInWithEmulatorGoogle,
+  signInWithGoogle,
+  type AuthUser,
+  type GoogleFailure,
+} from '@/services/auth';
+import { SAMPLE_GOOGLE_TEST_EMAIL } from '@/services/google-emulator';
+import { ensureProfile } from '@/services/db/user-data';
 import { useAppTheme } from '@/theme/theme-provider';
 
 import { OnboardingScreen } from './onboarding-screen';
@@ -20,17 +33,73 @@ const points: { icon: IconName; text: string }[] = [
   { icon: 'chat', text: 'Ask health questions, with safe guidance' },
 ];
 
+/** What to tell the user for each Google failure: what happened and what to do. */
+const googleMessage: Record<GoogleFailure, string> = {
+  'not-configured': 'Google sign-in is not set up in this build yet. Use email for now.',
+  setup: 'Google sign-in is not set up correctly for this app yet. Use email for now.',
+  'play-services': 'Google sign-in needs Google Play services. Update it from the Play Store, or use email.',
+  'in-progress': 'Google sign-in is already open. Finish it there, or try again.',
+  network: 'We could not reach Google. Check your internet connection and try again.',
+  other: 'We could not sign you in with Google. Try again, or use email.',
+};
+
 const enter = (i: number) => FadeInDown.delay(120 + i * 70).duration(400).reduceMotion(ReduceMotion.System);
 
 /** Figma iOS "welcome / welcome" (64:129) with "sign-in options" (64:163). */
 export function WelcomeScreen() {
   const router = useRouter();
   const { colors, radius, spacing } = useAppTheme();
+  const { user } = useSession();
   const [notice, setNotice] = useState<string>();
+  const [googleBusy, setGoogleBusy] = useState(false);
 
-  // PLANNED: Sign in with Apple (iOS) and Google via Firebase Auth. Not connected yet.
-  const notConnected = (provider: string) =>
-    setNotice(`${provider} sign-in is not connected yet.${authPreviewMode ? ' Use email to try the flow.' : ''}`);
+  // PLANNED: Sign in with Apple (iOS). Not connected yet.
+  const notConnected = (provider: string) => setNotice(`${provider} sign-in is not connected yet. Use email for now.`);
+
+  // Development builds without a real Google client: pick a test Google account on the emulator.
+  const [testAccountOpen, setTestAccountOpen] = useState(false);
+  const [testEmail, setTestEmail] = useState(SAMPLE_GOOGLE_TEST_EMAIL);
+  const [testEmailError, setTestEmailError] = useState<string>();
+
+  const afterSignIn = async (signedIn: AuthUser) => {
+    const { onboarded } = await ensureProfile(signedIn.uid);
+    if (!onboarded) router.replace('/welcome/consent');
+  };
+
+  const run = async (signIn: () => Promise<AuthUser | null>) => {
+    setNotice(undefined);
+    setGoogleBusy(true);
+    try {
+      const signedIn = await signIn();
+      if (signedIn) await afterSignIn(signedIn); // null: the user closed the Google sheet.
+    } catch (e) {
+      setNotice(googleMessage[e instanceof GoogleSignInError ? e.reason : 'other']);
+    } finally {
+      setGoogleBusy(false);
+    }
+  };
+
+  const google = () => {
+    if (googleUsesEmulatorAccounts) {
+      setNotice(undefined);
+      setTestAccountOpen(true);
+      return;
+    }
+    void run(signInWithGoogle);
+  };
+
+  const useTestAccount = () => {
+    if (!isValidEmail(testEmail)) {
+      setTestEmailError('Enter an email like sam.test@example.com.');
+      return;
+    }
+    setTestEmailError(undefined);
+    setTestAccountOpen(false);
+    void run(() => signInWithEmulatorGoogle(testEmail));
+  };
+
+  // Signed in but the welcome steps are not finished (for example the app was closed): carry on with them.
+  if (user) return <Redirect href="/welcome/consent" />;
 
   return (
     <OnboardingScreen>
@@ -82,7 +151,7 @@ export function WelcomeScreen() {
             </AppText>
           </Pressable>
         )}
-        <Button label="Continue with Google" variant="outlined" block onPress={() => notConnected('Google')} />
+        <Button label="Continue with Google" variant="outlined" block busy={googleBusy} onPress={google} />
         <View style={[styles.or, { gap: spacing.md }]} accessible={false} importantForAccessibility="no-hide-descendants">
           <View style={[styles.line, { backgroundColor: colors.divider }]} />
           <AppText variant="secondary" color="onSurfaceVariant">
@@ -93,6 +162,30 @@ export function WelcomeScreen() {
         <Button label="Continue with email" icon="mail" block onPress={() => router.push('/welcome/email')} />
         {notice && <Banner kind="info" text={notice} />}
       </Animated.View>
+
+      {googleUsesEmulatorAccounts && (
+        <BottomSheet visible={testAccountOpen} title="Choose a Google account" onClose={() => setTestAccountOpen(false)}>
+          <View style={{ gap: spacing.md }}>
+            <Banner
+              kind="info"
+              text="Development build: this signs in a test Google account on the Firebase emulator. Real Google sign-in needs the Renoko Firebase project."
+            />
+            <TextField
+              label="Test Google account"
+              value={testEmail}
+              onChangeText={setTestEmail}
+              error={testEmailError}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoComplete="email"
+              textContentType="emailAddress"
+              returnKeyType="go"
+              onSubmitEditing={useTestAccount}
+            />
+            <Button label="Continue with this account" block onPress={useTestAccount} />
+          </View>
+        </BottomSheet>
+      )}
 
       <View style={[styles.legal, { gap: spacing.xl }]}>
         {/* PLANNED: link to the published Terms and Privacy Policy once legal review is done. */}

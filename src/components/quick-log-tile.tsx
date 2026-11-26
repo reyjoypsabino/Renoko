@@ -13,12 +13,14 @@ type QuickLogTileProps = {
   value: string;
   /** Show the value large (logged) or as body text (not logged yet). */
   emphasized?: boolean;
+  /** Small extra line under the value, e.g. "Not saved yet". */
+  note?: string;
   actionLabel: string;
   onAction?: () => void;
 };
 
 /** Figma "Cards and banners/Quick log tile". */
-export function QuickLogTile({ icon, label, value, emphasized, actionLabel, onAction }: QuickLogTileProps) {
+export function QuickLogTile({ icon, label, value, emphasized, note, actionLabel, onAction }: QuickLogTileProps) {
   const { spacing } = useAppTheme();
   return (
     <Card style={[styles.tile, { padding: spacing.md }]}>
@@ -28,6 +30,11 @@ export function QuickLogTile({ icon, label, value, emphasized, actionLabel, onAc
           {label}
         </AppText>
         <AppText variant={emphasized ? 'section' : 'body'}>{value}</AppText>
+        {note && (
+          <AppText variant="secondary" color="onSurfaceVariant">
+            {note}
+          </AppText>
+        )}
       </View>
       <Button
         label={actionLabel}

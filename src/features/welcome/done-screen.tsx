@@ -51,9 +51,9 @@ export function DoneScreen() {
   const enter = (i: number) => FadeInDown.delay(250 + i * 90).duration(400).reduceMotion(ReduceMotion.System);
 
   // Switching the session flag moves the app from the welcome flow to Today (protected routes in src/app/_layout.tsx).
-  const finish = async () => {
+  const finish = () => {
     setBusy(true);
-    await completeOnboarding();
+    completeOnboarding();
   };
 
   return (

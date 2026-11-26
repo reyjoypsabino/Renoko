@@ -1,0 +1,11 @@
+rules_version = '2';
+
+// Storage is not used yet (prescription scan images are planned).
+// Deny everything until the scan feature ships with owner-only rules and tests.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -47,6 +47,23 @@ export function getEmergencyNumber(region = getRegion()): string {
   return (region && byRegion[region]?.number) || fallback;
 }
 
+// Suicide and crisis lines, shown with the emergency card for self-harm or suicide (CLAUDE.md).
+// Needs regional review before launch. Regions without an entry show only the emergency number.
+const crisisByRegion: Record<string, { name: string; number: string }> = {
+  US: { name: '988 Suicide & Crisis Lifeline', number: '988' },
+  CA: { name: '9-8-8 Suicide Crisis Helpline', number: '988' },
+  GB: { name: 'Samaritans', number: '116 123' },
+  AU: { name: 'Lifeline', number: '13 11 14' },
+  NZ: { name: 'Need to talk? 1737', number: '1737' },
+  PH: { name: 'NCMH Crisis Hotline', number: '1553' },
+  IN: { name: 'Tele MANAS', number: '14416' },
+};
+
+/** The crisis line for the user's region, if Renoko knows one. Works offline. */
+export function getCrisisLine(region = getRegion()) {
+  return region ? crisisByRegion[region] : undefined;
+}
+
 /** Works offline and without an account: it only opens the phone dialer. */
 export function callEmergency(number = getEmergencyNumber()) {
   return Linking.openURL(`tel:${number}`);

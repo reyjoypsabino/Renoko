@@ -3,6 +3,7 @@ import { describe, expect, it } from '@jest/globals';
 import type { Appointment } from '@/data/types';
 
 import {
+  nextCheckupTitle,
   checkupSubtitle,
   combineDayAndTime,
   formatWhen,
@@ -80,5 +81,14 @@ describe('checkupSubtitle', () => {
 
   it('says when there is no reminder', () => {
     expect(checkupSubtitle(appt('a', at(11, 3, 9, 30), { reminder: 'none' }))).toBe('Thu, Dec 3 · 9:30 am · no reminder');
+  });
+});
+
+describe('nextCheckupTitle', () => {
+  const now = new Date(2026, 10, 26, 22, 0);
+  it('counts calendar days, not hours', () => {
+    expect(nextCheckupTitle(new Date(2026, 10, 26, 23, 0), now)).toBe('Next check-up today');
+    expect(nextCheckupTitle(new Date(2026, 10, 27, 8, 0), now)).toBe('Next check-up tomorrow');
+    expect(nextCheckupTitle(new Date(2026, 11, 3, 9, 30), now)).toBe('Next check-up in 7 days');
   });
 });

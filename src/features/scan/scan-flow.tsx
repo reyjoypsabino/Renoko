@@ -1,62 +1,137 @@
+import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
-import { useRef, useState, type ReactNode } from 'react';
-import { Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  AccessibilityInfo,
+  ActivityIndicator,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+  type ScrollViewInstance,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText } from '@/components/app-text';
 import { Banner } from '@/components/banner';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
-import { CheckboxRow } from '@/components/checkbox-row';
 import { Icon } from '@/components/icon/icon';
 import { TextField } from '@/components/text-field';
+import type { FoodRule } from '@/data/records';
+import { formatDay } from '@/features/checkups/checkup-logic';
+import { formatTime } from '@/features/today/dose-logic';
+import { addDays, atTime, foodLabel } from '@/features/today/schedule-logic';
 import { callEmergency } from '@/lib/emergency';
+import { addMedicineDoc } from '@/services/db/user-data';
 import { useAppTheme } from '@/theme/theme-provider';
 
-type Step = 'tips' | 'camera' | 'check' | 'details' | 'done';
-const order: Step[] = ['tips', 'camera', 'check', 'details', 'done'];
+import { clearLeftoverPhotoCopies, deletePhotoCopy, readPrescription } from './read-prescription';
+import {
+  addTime,
+  draftFromScan,
+  emptyDraft,
+  hasErrors,
+  medicineFromDraft,
+  timeKey,
+  validateDraft,
+  type Draft,
+  type DraftErrors,
+} from './scan-review-logic';
+
+type Step = 'tips' | 'camera' | 'check' | 'reading' | 'review' | 'done';
+/** Step numbers shown to the user ("reading" and "review" are one step). */
+const stepNumber: Record<Step, number> = { tips: 1, camera: 2, check: 3, reading: 4, review: 4, done: 5 };
+const STEPS = 5;
 
 const tips = ['Lay it flat', 'Use bright, even light', 'Fit the whole page in the frame', 'Avoid glare and shadows'];
 
 /**
  * Prescription scan, from Figma "meds-scan / tips" (21:154), "review" (21:187) and "done" (21:206).
- * Figma numbers these steps 1, 3 and 7 of 7; steps between are not designed yet, so the camera and
- * the "confirm details" step use existing components and the counter shows the steps that exist.
- * Text recognition is not connected yet: the user types the details, and always confirms them.
+ * The phone reads the photo on the device (ML Kit / Apple Vision) and a rule-based parser suggests the
+ * medicines. Nothing is saved until the user has checked every detail (CLAUDE.md: never auto-save OCR).
  */
 export function ScanFlow() {
   const router = useRouter();
   const [step, setStep] = useState<Step>('tips');
   const [photo, setPhoto] = useState<string>();
-  const [consent, setConsent] = useState(false);
-  const [keepPhoto, setKeepPhoto] = useState(true);
-  const [details, setDetails] = useState({ name: '', amount: '', when: '' });
-  const [submitted, setSubmitted] = useState(false);
+  const [drafts, setDrafts] = useState<Draft[]>([]);
+  const [readNote, setReadNote] = useState<'none' | 'unsupported' | 'failed'>();
+  const [errors, setErrors] = useState<Record<string, DraftErrors>>({});
+  const [saved, setSaved] = useState({ count: 0, photoDeleted: false });
 
-  const close = () => router.back();
-  const stepLabel = `Step ${order.indexOf(step) + 1} of ${order.length}`;
+  const close = () => {
+    deletePhotoCopy(photo);
+    router.back();
+  };
+  const stepLabel = `Step ${stepNumber[step]} of ${STEPS}`;
+
+  // A scan that was cut off (app closed mid-scan) may have left a photo copy behind.
+  useEffect(() => clearLeftoverPhotoCopies(), []);
+
+  const acceptPhoto = (uri: string) => {
+    if (photo && photo !== uri) deletePhotoCopy(photo); // retake: drop the earlier photo
+    setPhoto(uri);
+    setStep('check');
+  };
 
   const pickPhoto = async () => {
-    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 });
-    if (!result.canceled && result.assets[0]) {
-      setPhoto(result.assets[0].uri);
-      setStep('check');
+    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.9 });
+    if (!result.canceled && result.assets[0]) acceptPhoto(result.assets[0].uri);
+  };
+
+  const read = async () => {
+    if (!photo) return;
+    setStep('reading');
+    const outcome = await readPrescription(photo);
+    const found = outcome.ok ? outcome.result.medicines.map(draftFromScan) : [];
+    setReadNote(outcome.ok ? (found.length === 0 ? 'none' : undefined) : outcome.reason);
+    setDrafts(found.length > 0 ? found : [emptyDraft()]);
+    setErrors({});
+    setStep('review');
+    AccessibilityInfo.announceForAccessibility(
+      found.length > 0
+        ? `Renoko found ${found.length} ${found.length === 1 ? 'medicine' : 'medicines'}. Check each detail.`
+        : 'Renoko could not read any medicines. You can type them in.',
+    );
+  };
+
+  const updateDraft = (key: string, patch: Partial<Draft>) => {
+    setDrafts((list) => list.map((d) => (d.key === key ? { ...d, ...patch } : d)));
+    setErrors((e) => {
+      if (!e[key]) return e;
+      const next = { ...e[key] };
+      for (const field of Object.keys(patch)) delete next[field as keyof DraftErrors];
+      return { ...e, [key]: next };
+    });
+  };
+
+  const removeDraft = (key: string) => setDrafts((list) => list.filter((d) => d.key !== key));
+
+  const save = () => {
+    const found = Object.fromEntries(drafts.map((d) => [d.key, validateDraft(d)]));
+    setErrors(found);
+    const problems = Object.values(found).filter(hasErrors).length;
+    if (problems > 0) {
+      AccessibilityInfo.announceForAccessibility(
+        `${problems} ${problems === 1 ? 'medicine needs' : 'medicines need'} more details. Check the messages in red.`,
+      );
+      return;
     }
+    const today = new Date();
+    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    for (const d of drafts) addMedicineDoc(medicineFromDraft(d, today, timeZone));
+    setSaved({ count: drafts.length, photoDeleted: deletePhotoCopy(photo) });
+    setPhoto(undefined);
+    setStep('done');
   };
 
   if (step === 'camera') {
-    return (
-      <CameraStep
-        onClose={() => setStep('tips')}
-        onPhoto={(uri) => {
-          setPhoto(uri);
-          setStep('check');
-        }}
-      />
-    );
+    return <CameraStep onClose={() => setStep('tips')} onPhoto={acceptPhoto} />;
   }
 
   return (
@@ -73,42 +148,27 @@ export function ScanFlow() {
               </View>
             ))}
           </Card>
-          <CheckboxRow
-            checked={consent}
-            onChange={setConsent}
-            label="I understand Renoko sends my photo to an AI service to read it. Only I can see my photos, and I can delete them any time."
+          <Banner
+            icon="lock"
+            text="Your photo is read on this phone. It is not uploaded, and Renoko deletes its copy when you finish."
           />
-          <Button label="Continue" block disabled={!consent} onPress={() => setStep('camera')} />
-          {!consent && (
-            <AppText variant="secondary" color="onSurfaceVariant">
-              Tick the box to continue.
-            </AppText>
-          )}
-          <Button
-            label="Choose a photo instead"
-            variant="text"
-            disabled={!consent}
-            onPress={pickPhoto}
-            style={{ alignSelf: 'center' }}
-          />
+          <Button label="Take a photo" icon="scan" block onPress={() => setStep('camera')} />
+          <Button label="Choose a photo instead" variant="text" onPress={pickPhoto} style={{ alignSelf: 'center' }} />
         </>
       )}
 
       {step === 'check' && photo && (
         <>
           <Title>Check the photo</Title>
-          <Image
-            source={{ uri: photo }}
-            style={styles.photo}
-            contentFit="contain"
-            accessibilityLabel="Your prescription photo"
-          />
-          <Button label="Use this photo" block onPress={() => setStep('details')} />
+          <Image source={{ uri: photo }} style={styles.photo} contentFit="contain" accessibilityLabel="Your prescription photo" />
+          <AppText color="onSurfaceVariant">Can you read the medicine names clearly? If not, take it again.</AppText>
+          <Button label="Use this photo" block onPress={read} />
           <Button
             label="Retake"
             variant="outlined"
             block
             onPress={() => {
+              deletePhotoCopy(photo);
               setPhoto(undefined);
               setStep('camera');
             }}
@@ -116,38 +176,67 @@ export function ScanFlow() {
         </>
       )}
 
-      {step === 'details' && (
+      {step === 'reading' && (
+        <View style={styles.reading} accessible accessibilityLiveRegion="polite" accessibilityLabel="Reading your prescription">
+          <Mascot />
+          <ActivityIndicator size="large" />
+          <AppText variant="section" align="center">
+            Reading your prescription…
+          </AppText>
+          <AppText color="onSurfaceVariant" align="center">
+            This happens on your phone and takes a few seconds.
+          </AppText>
+        </View>
+      )}
+
+      {step === 'review' && (
         <>
           <Title>Check the details</Title>
-          <Banner text="Automatic reading is not connected yet. Type what your prescription says. You check every detail before it is saved." />
-          <TextField
-            label="Medicine and strength"
-            placeholder="Atorvastatin 20 mg"
-            value={details.name}
-            onChangeText={(name) => setDetails((d) => ({ ...d, name }))}
-            error={submitted && !details.name.trim() ? 'Enter the medicine name' : undefined}
-          />
-          <TextField
-            label="How much"
-            placeholder="1 tablet"
-            value={details.amount}
-            onChangeText={(amount) => setDetails((d) => ({ ...d, amount }))}
-            error={submitted && !details.amount.trim() ? 'Enter how much to take' : undefined}
-          />
-          <TextField
-            label="When"
-            placeholder="Every day · 9:00 pm"
-            value={details.when}
-            onChangeText={(when) => setDetails((d) => ({ ...d, when }))}
-            error={submitted && !details.when.trim() ? 'Enter when to take it' : undefined}
-          />
+          {readNote ? (
+            <Banner
+              kind="warning"
+              text={
+                readNote === 'unsupported'
+                  ? 'This phone cannot read photos. Type the medicine from your prescription below.'
+                  : readNote === 'failed'
+                    ? 'Renoko could not read this photo. Try again in brighter light, or type the medicine below.'
+                    : 'Renoko could not find a medicine in this photo. Try again in brighter light, or type it below.'
+              }
+            />
+          ) : (
+            <Banner text="Renoko read these from your photo and may have made mistakes. Compare each detail with your prescription and fix anything that is wrong." />
+          )}
+          {(readNote === 'failed' || readNote === 'none') && (
+            <Button label="Take the photo again" variant="outlined" block onPress={() => setStep('camera')} />
+          )}
+
+          {drafts.map((d, i) => (
+            <DraftCard
+              key={d.key}
+              draft={d}
+              index={i}
+              total={drafts.length}
+              errors={errors[d.key] ?? {}}
+              onChange={(patch) => updateDraft(d.key, patch)}
+              onRemove={drafts.length > 1 ? () => removeDraft(d.key) : undefined}
+            />
+          ))}
+
           <Button
-            label="These details are right"
+            label="Add a medicine Renoko missed"
+            icon="plus"
+            variant="outlined"
             block
-            onPress={() => {
-              setSubmitted(true);
-              if (details.name.trim() && details.amount.trim() && details.when.trim()) setStep('done');
-            }}
+            onPress={() => setDrafts((list) => [...list, emptyDraft()].slice(0, 8))}
+          />
+          <AppText variant="secondary" color="onSurfaceVariant">
+            Renoko only repeats what your prescription says. It does not suggest or change doses. If something is unclear,
+            ask your pharmacist or doctor.
+          </AppText>
+          <Button
+            label={drafts.length === 1 ? 'Save this medicine' : `Save ${drafts.length} medicines`}
+            block
+            onPress={save}
           />
         </>
       )}
@@ -157,27 +246,12 @@ export function ScanFlow() {
           <Title>All set</Title>
           <Mascot />
           <AppText variant="section" align="center">
-            1 reminder added
+            {saved.count === 1 ? '1 medicine added' : `${saved.count} medicines added`}
           </AppText>
           <AppText color="onSurfaceVariant" align="center">
-            You can change it any time in Meds.
+            They are on your Today list. You can change them any time in Meds.
           </AppText>
-          <Card style={{ padding: 16, gap: 12 }}>
-            <View style={styles.switchRow}>
-              <AppText style={{ flex: 1 }}>Keep this photo in Renoko (private)</AppText>
-              <ThemedSwitch value={keepPhoto && !!photo} onChange={setKeepPhoto} label="Keep this photo in Renoko" />
-            </View>
-            {photo && (
-              <Button
-                label="Delete photo now"
-                variant="text"
-                onPress={() => {
-                  setPhoto(undefined);
-                  setKeepPhoto(false);
-                }}
-              />
-            )}
-          </Card>
+          {saved.photoDeleted && <Banner icon="lock" text="Renoko deleted its copy of your photo." />}
           <Button label="View my medicines" block onPress={() => router.replace('/meds')} />
         </>
       )}
@@ -185,11 +259,198 @@ export function ScanFlow() {
   );
 }
 
+/** One suggested medicine, every field editable. */
+function DraftCard({
+  draft,
+  index,
+  total,
+  errors,
+  onChange,
+  onRemove,
+}: {
+  draft: Draft;
+  index: number;
+  total: number;
+  errors: DraftErrors;
+  onChange: (patch: Partial<Draft>) => void;
+  onRemove?: () => void;
+}) {
+  const { colors, spacing } = useAppTheme();
+  const heading = total > 1 ? `Medicine ${index + 1} of ${total}` : 'Medicine';
+  const endDay = draft.durationDays ? formatDay(addDays(new Date(), draft.durationDays - 1)) : undefined;
+
+  return (
+    <Card style={{ padding: 16, gap: spacing.md }}>
+      <View style={styles.rowBetween}>
+        <AppText variant="section" accessibilityRole="header">
+          {heading}
+        </AppText>
+        {onRemove && (
+          <Button
+            label="Remove"
+            variant="text"
+            tone="error"
+            onPress={onRemove}
+            accessibilityHint={`Removes ${draft.name || heading.toLowerCase()} from this list`}
+          />
+        )}
+      </View>
+
+      {draft.source.length > 0 && (
+        <View
+          style={[styles.source, { borderLeftColor: colors.outline, paddingLeft: spacing.sm }]}
+          accessible
+          accessibilityLabel={`From your photo: ${draft.source.join('. ')}`}>
+          <AppText variant="secondary" color="onSurfaceVariant">
+            From your photo
+          </AppText>
+          {draft.source.map((line, i) => (
+            <AppText key={i} variant="secondary">
+              {line}
+            </AppText>
+          ))}
+        </View>
+      )}
+
+      <TextField
+        label="Medicine name"
+        value={draft.name}
+        onChangeText={(name) => onChange({ name })}
+        placeholder="For example, Amlodipine"
+        autoCapitalize="words"
+        error={errors.name}
+      />
+      <TextField
+        label="Strength (optional)"
+        value={draft.strength}
+        onChangeText={(strength) => onChange({ strength })}
+        placeholder="For example, 5 mg"
+      />
+      <TextField
+        label="How much each time"
+        value={draft.amount}
+        onChangeText={(amount) => onChange({ amount })}
+        placeholder="As written, for example 1 tablet"
+        error={errors.amount}
+      />
+
+      <TimesField draft={draft} error={errors.times} onChange={onChange} />
+
+      <View style={{ gap: spacing.xs }} accessibilityRole="radiogroup" accessibilityLabel="Food">
+        <AppText variant="secondary">Food</AppText>
+        {(['any', 'with', 'without'] as FoodRule[]).map((f) => (
+          <RadioRow key={f} label={foodLabel(f)} selected={draft.food === f} onPress={() => onChange({ food: f })} />
+        ))}
+      </View>
+
+      {endDay && (
+        <View style={[styles.rowBetween, { gap: spacing.sm }]}>
+          <AppText style={styles.fill}>{`For ${draft.durationDays} days, until ${endDay}`}</AppText>
+          <Button label="No end date" variant="text" onPress={() => onChange({ durationDays: undefined })} />
+        </View>
+      )}
+    </Card>
+  );
+}
+
+/** Reminder times as chips: tap to change, × to remove, plus "Add a time". */
+function TimesField({ draft, error, onChange }: { draft: Draft; error?: string; onChange: (patch: Partial<Draft>) => void }) {
+  const { colors, radius, spacing } = useAppTheme();
+  /** iOS shows an inline picker: which time is being edited (index), or "new". */
+  const [editing, setEditing] = useState<number | 'new' | null>(null);
+  const label = (t: string) => formatTime(atTime(new Date(2000, 0, 1), t));
+
+  const apply = (index: number | 'new', date: Date) => {
+    const others = index === 'new' ? draft.times : draft.times.filter((_, i) => i !== index);
+    onChange({ times: addTime(others, timeKey(date)), timesSuggested: false });
+  };
+
+  const open = (index: number | 'new') => {
+    const value = atTime(new Date(), index === 'new' ? '09:00' : draft.times[index]);
+    if (Platform.OS === 'android') {
+      DateTimePickerAndroid.open({ value, mode: 'time', onValueChange: (_e, date) => apply(index, date) });
+    } else {
+      setEditing((e) => (e === index ? null : index));
+    }
+  };
+
+  return (
+    <View style={{ gap: spacing.sm }}>
+      <AppText variant="secondary">Times to take it</AppText>
+      {draft.timesSuggested && draft.times.length > 0 && (
+        <Banner text="Renoko set these times from how often your prescription says. Change them to when you take it." />
+      )}
+      <View style={[styles.chips, { gap: spacing.sm }]}>
+        {draft.times.map((t, i) => (
+          <View
+            key={t}
+            style={[styles.chip, { borderColor: colors.outline, borderRadius: radius.full, backgroundColor: colors.surface }]}>
+            <Pressable
+              onPress={() => open(i)}
+              accessibilityRole="button"
+              accessibilityLabel={`${label(t)}. Change time`}
+              style={[styles.chipMain, { paddingLeft: spacing.md, gap: spacing.xs }]}>
+              <Icon name="clock" size={18} color="onSurfaceVariant" />
+              <AppText>{label(t)}</AppText>
+            </Pressable>
+            <Pressable
+              onPress={() => onChange({ times: draft.times.filter((_, j) => j !== i) })}
+              accessibilityRole="button"
+              accessibilityLabel={`Remove ${label(t)}`}
+              style={styles.chipRemove}>
+              <Icon name="close" size={18} color="onSurfaceVariant" />
+            </Pressable>
+          </View>
+        ))}
+      </View>
+      {draft.times.length < 8 && <Button label="Add a time" icon="plus" variant="text" onPress={() => open('new')} style={{ alignSelf: 'flex-start' }} />}
+      {Platform.OS === 'ios' && editing !== null && (
+        <DateTimePicker
+          value={atTime(new Date(), editing === 'new' ? '09:00' : (draft.times[editing] ?? '09:00'))}
+          mode="time"
+          display="spinner"
+          onValueChange={(_e, date) => apply(editing, date)}
+        />
+      )}
+      {error && (
+        <View style={[styles.row, { gap: spacing.xs }]} accessibilityLiveRegion="polite">
+          <Icon name="alert" size={16} color="error" />
+          <AppText variant="secondary" color="error" style={styles.fill}>
+            {error}
+          </AppText>
+        </View>
+      )}
+    </View>
+  );
+}
+
+function RadioRow({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
+  const { colors, radius, spacing } = useAppTheme();
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="radio"
+      accessibilityState={{ checked: selected }}
+      accessibilityLabel={label}
+      style={[styles.row, styles.radioRow, { gap: spacing.md }]}>
+      <View style={[styles.radio, { borderRadius: radius.full, borderColor: selected ? colors.primary : colors.outline }]}>
+        {selected && <View style={[styles.dot, { borderRadius: radius.full, backgroundColor: colors.primary }]} />}
+      </View>
+      <AppText>{label}</AppText>
+    </Pressable>
+  );
+}
+
 function Frame({ stepLabel, onClose, children }: { stepLabel: string; onClose: () => void; children: ReactNode }) {
   const { colors, radius, spacing } = useAppTheme();
   const insets = useSafeAreaInsets();
+  const scroll = useRef<ScrollViewInstance>(null);
+  // Each step starts at the top.
+  useEffect(() => scroll.current?.scrollTo({ y: 0, animated: false }), [stepLabel]);
   return (
     <ScrollView
+      ref={scroll}
+      keyboardShouldPersistTaps="handled"
       style={{ backgroundColor: colors.background }}
       contentContainerStyle={{
         paddingTop: insets.top + spacing.sm,
@@ -240,20 +501,6 @@ function Mascot() {
   );
 }
 
-function ThemedSwitch({ value, onChange, label }: { value: boolean; onChange: (v: boolean) => void; label: string }) {
-  const { colors } = useAppTheme();
-  return (
-    <Switch
-      value={value}
-      onValueChange={onChange}
-      accessibilityLabel={label}
-      trackColor={{ true: colors.primary, false: colors.divider }}
-      thumbColor={colors.surface}
-      ios_backgroundColor={colors.divider}
-    />
-  );
-}
-
 /** Figma "Camera/Viewfinder" + "Camera/Shutter button". */
 function CameraStep({ onClose, onPhoto }: { onClose: () => void; onPhoto: (uri: string) => void }) {
   const { colors, spacing } = useAppTheme();
@@ -278,7 +525,7 @@ function CameraStep({ onClose, onPhoto }: { onClose: () => void; onPhoto: (uri: 
   const shoot = async () => {
     setBusy(true);
     try {
-      const pic = await camera.current?.takePictureAsync({ quality: 0.8 });
+      const pic = await camera.current?.takePictureAsync({ quality: 0.9 });
       if (pic?.uri) onPhoto(pic.uri);
     } finally {
       setBusy(false);
@@ -307,13 +554,23 @@ function CameraStep({ onClose, onPhoto }: { onClose: () => void; onPhoto: (uri: 
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  row: { flexDirection: 'row', alignItems: 'center' },
+  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   close: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 4 },
   emergency: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14 },
   mascot: { width: 180, height: 189, alignSelf: 'center' },
   tip: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  photo: { width: '100%', height: 240, borderRadius: 12 },
-  switchRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  photo: { width: '100%', height: 320, borderRadius: 12 },
+  reading: { alignItems: 'center', gap: 16, paddingVertical: 24 },
+  source: { borderLeftWidth: 3, gap: 2 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap' },
+  chip: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, minHeight: 48 },
+  chipMain: { flexDirection: 'row', alignItems: 'center', minHeight: 48 },
+  chipRemove: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
+  radioRow: { minHeight: 48 },
+  radio: { width: 22, height: 22, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
+  dot: { width: 12, height: 12 },
   cameraBar: {
     position: 'absolute',
     left: 0,

@@ -2,11 +2,12 @@ import { describe, expect, it } from '@jest/globals';
 
 import type { Dose } from '@/data/types';
 
-import { assignNext, formatTime, markTaken, nextDose, skipDose, snoozeDose } from './dose-logic';
+import { assignNext, doseReminderAt, formatTime, markTaken, nextDose, skipDose, snoozeDose } from './dose-logic';
 
 // Synthetic doses only.
 const dose = (id: string, scheduledAt: string, state: Dose['state']): Dose => ({
   id,
+  medicineId: `m-${id}`,
   medicineName: `Medicine ${id}`,
   detail: `${scheduledAt} · 1 tablet`,
   scheduledAt,
@@ -103,5 +104,30 @@ describe('snoozeDose', () => {
   it('clears the snooze once the dose is taken', () => {
     const doses = markTaken(snoozeDose(day(), 'c', at(20)), 'c', at(20, 12));
     expect(doses.find((d) => d.id === 'c')?.snoozedUntil).toBeUndefined();
+  });
+});
+
+describe('doseReminderAt', () => {
+  it('uses the scheduled time for an open dose later today', () => {
+    expect(doseReminderAt(dose('c', '20:00', 'next'), at(8, 15))).toEqual(at(20, 0));
+  });
+
+  it('uses the snooze time once snoozed', () => {
+    const [snoozed] = snoozeDose([dose('c', '20:00', 'next')], 'c', at(20, 2));
+    expect(snoozed.snoozeAt).toBe('20:12');
+    expect(doseReminderAt(snoozed, at(20, 3))).toEqual(at(20, 12));
+  });
+
+  it('has no reminder for taken, skipped or missed doses, or once the time has passed', () => {
+    expect(doseReminderAt(dose('a', '08:00', 'taken'), at(7))).toBeUndefined();
+    expect(doseReminderAt(dose('b', '13:00', 'missed'), at(7))).toBeUndefined();
+    expect(doseReminderAt(dose('c', '20:00', 'next'), at(20, 1))).toBeUndefined();
+    const [skipped] = skipDose([dose('c', '20:00', 'next')], 'c');
+    expect(doseReminderAt(skipped, at(8))).toBeUndefined();
+  });
+
+  it('clears the snooze time when the dose is taken', () => {
+    const snoozed = snoozeDose([dose('c', '20:00', 'next')], 'c', at(20, 2));
+    expect(markTaken(snoozed, 'c', at(20, 5))[0].snoozeAt).toBeUndefined();
   });
 });

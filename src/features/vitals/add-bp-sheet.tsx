@@ -51,10 +51,11 @@ export function AddBpSheet({ visible, onClose, onSave }: AddBpSheetProps) {
 
   return (
     <BottomSheet visible={visible} title="Add blood pressure" onClose={close}>
+      {/* No example numbers in the fields: grey placeholders look like values already filled in. */}
+      <AppText color="onSurfaceVariant">Type the numbers from your monitor. The top number is the bigger one.</AppText>
       <View style={[styles.row, { gap: spacing.md }]}>
         <TextField
           label="Top number"
-          placeholder="120"
           keyboardType="number-pad"
           value={sys}
           onChangeText={setSys}
@@ -63,7 +64,6 @@ export function AddBpSheet({ visible, onClose, onSave }: AddBpSheetProps) {
         />
         <TextField
           label="Bottom number"
-          placeholder="80"
           keyboardType="number-pad"
           value={dia}
           onChangeText={setDia}
@@ -73,7 +73,6 @@ export function AddBpSheet({ visible, onClose, onSave }: AddBpSheetProps) {
       </View>
       <TextField
         label="Pulse (optional)"
-        placeholder="72"
         keyboardType="number-pad"
         value={pulse}
         onChangeText={setPulse}

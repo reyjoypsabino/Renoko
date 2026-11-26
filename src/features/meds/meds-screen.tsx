@@ -5,14 +5,16 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText } from '@/components/app-text';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
+import { EmptyState } from '@/components/empty-state';
 import { Icon } from '@/components/icon/icon';
 import { ProgressBar } from '@/components/progress-bar';
 import { Screen } from '@/components/screen';
 import { SegmentedControl } from '@/components/segmented-control';
-import { sampleMedicines, sampleReminderQuota } from '@/data/mock';
 import type { Medicine } from '@/data/types';
 import { CheckupsList } from '@/features/checkups/checkups-list';
 import { useAppTheme } from '@/theme/theme-provider';
+
+import { useMedicines, useReminderQuota } from './medicine-store';
 
 type Tab = 'meds' | 'checkups';
 
@@ -22,7 +24,8 @@ export function MedsScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ tab?: Tab }>();
   const [tab, setTab] = useState<Tab>(params.tab === 'checkups' ? 'checkups' : 'meds');
-  const { used, limit } = sampleReminderQuota;
+  const medicines = useMedicines();
+  const { used, limit } = useReminderQuota();
 
   return (
     <Screen title="Meds">
@@ -41,17 +44,25 @@ export function MedsScreen() {
             <AppText variant="secondary" weight="semibold">
               {used} of {limit} free reminders used
             </AppText>
-            <ProgressBar value={used / limit} label={`${used} of ${limit} free reminders used`} />
+            <ProgressBar value={Math.min(1, used / limit)} label={`${used} of ${limit} free reminders used`} />
             <AppText variant="secondary" color="onSurfaceVariant">
               Renoko Plus gives you unlimited reminders.
             </AppText>
           </Card>
 
-          <Card>
-            {sampleMedicines.map((med) => (
-              <MedicineRow key={med.id} medicine={med} />
-            ))}
-          </Card>
+          {medicines.length > 0 ? (
+            <Card>
+              {medicines.map((med) => (
+                <MedicineRow key={med.id} medicine={med} />
+              ))}
+            </Card>
+          ) : (
+            <EmptyState
+              mascot="reminder"
+              title="No medicines yet"
+              text="Add one and Renoko will remind you when it is time to take it."
+            />
+          )}
 
           <Button
             label="Add medicine"

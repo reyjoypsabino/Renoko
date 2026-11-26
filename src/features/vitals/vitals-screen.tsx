@@ -1,24 +1,33 @@
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
+import { useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/app-text';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
+import { EmptyState } from '@/components/empty-state';
 import { Icon } from '@/components/icon/icon';
 import { ListRow } from '@/components/list-row';
 import { Screen } from '@/components/screen';
-import { sampleDevices, sampleSyncedVitals, sampleVitals } from '@/data/mock';
+// Device sync is planned: the connected-devices section still uses synthetic sample data.
+import { sampleDevices, sampleSyncedVitals } from '@/data/mock';
 import { healthAppName } from '@/lib/health-platform';
+import { useProfile, useVitalRecords } from '@/services/db/user-data';
 import { useAppTheme } from '@/theme/theme-provider';
 
 import { VitalCard } from './vital-card';
+import { latestVitals } from './vitals-logic';
 
 /** Figma iOS "vitals / default" (22:2). */
 export function VitalsScreen() {
   const { spacing } = useAppTheme();
   const router = useRouter();
-  const allInTarget = sampleVitals.every((v) => v.inTarget !== false);
+  const records = useVitalRecords();
+  const targets = useProfile()?.targets;
+  const vitals = useMemo(() => latestVitals(records, targets, new Date()), [records, targets]);
+  // Only say "all in target" when at least one reading has a target and none are outside it.
+  const allInTarget = vitals.some((v) => v.inTarget === true) && vitals.every((v) => v.inTarget !== false);
   const connected = sampleDevices.healthApp.connected;
 
   return (
@@ -84,7 +93,10 @@ export function VitalsScreen() {
       </View>
 
       <View style={{ gap: spacing.md, marginTop: spacing.xl }}>
-        {sampleVitals.map((reading) => (
+        {vitals.length === 0 && (
+          <EmptyState title="No readings yet" text="Tap Add to save your first blood pressure reading." />
+        )}
+        {vitals.map((reading) => (
           <VitalCard
             key={reading.type}
             reading={reading}
@@ -96,12 +108,12 @@ export function VitalsScreen() {
       )}
 
       <Card style={{ marginTop: spacing.xl }}>
-        <ListRow icon="chart-bars" title="See your week" subtitle="Doses taken and readings, last 7 days" onPress={() => router.navigate('/summary')} />
+        <ListRow icon="chart-bars" title="See your week" subtitle="Doses taken and readings, last 7 days" onPress={() => router.push('/vitals/summary')} />
         <ListRow
           icon="share"
           title="Share readings with my doctor"
           subtitle="Make a PDF of the last 30 days"
-          onPress={() => router.navigate({ pathname: '/summary', params: { share: '1' } })}
+          onPress={() => router.push({ pathname: '/vitals/summary', params: { share: '1' } })}
           divider={false}
         />
       </Card>

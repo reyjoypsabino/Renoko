@@ -1,35 +1,55 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, TextInput, View } from 'react-native';
-import Animated, {
-  useAnimatedStyle,
-  useReducedMotion,
-  useSharedValue,
-  withSequence,
-  withTiming,
-} from 'react-native-reanimated';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/app-text';
 import { Banner } from '@/components/banner';
 import { Button } from '@/components/button';
 import { Icon } from '@/components/icon/icon';
-import { authPreviewMode, CODE_LENGTH, CODE_TRIES, RESEND_SECONDS, sendEmailCode, verifyEmailCode } from '@/services/auth';
+import { TextField } from '@/components/text-field';
+import {
+  completeEmailLink,
+  fetchEmulatorEmailLink,
+  getPendingEmail,
+  isEmailSignInLink,
+  isValidEmail,
+  RESEND_SECONDS,
+  sendEmailLink,
+} from '@/services/auth';
+import { ensureProfile } from '@/services/db/user-data';
+import { usingEmulators } from '@/services/firebase';
 import { useAppTheme } from '@/theme/theme-provider';
 
 import { OnboardingScreen } from './onboarding-screen';
 
-/** Figma iOS "welcome / code" (64:227) and "welcome / code-wrong" (64:251). */
+/**
+ * "Check your email" (adapted from Figma iOS "welcome / code", 64:227). Renoko emails a sign-in link
+ * (Firebase passwordless email link). Opening it on this phone brings the user back here with ?link=...
+ * (see src/app/+native-intent.tsx) and sign-in finishes. No password or code to remember (WCAG 3.3.8).
+ * Never log the email address or the link.
+ */
 export function CodeScreen() {
   const router = useRouter();
-  const { email = '' } = useLocalSearchParams<{ email: string }>();
-  const { colors, radius, spacing, typography } = useAppTheme();
-  const reduceMotion = useReducedMotion();
-  const [code, setCode] = useState('');
-  const [triesLeft, setTriesLeft] = useState(CODE_TRIES);
+  const params = useLocalSearchParams<{ email?: string; link?: string }>();
+  const { spacing } = useAppTheme();
+  const [email, setEmail] = useState(params.email ?? '');
+  const [askEmail, setAskEmail] = useState(false);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const [seconds, setSeconds] = useState(RESEND_SECONDS);
-  const shake = useSharedValue(0);
+  const [seconds, setSeconds] = useState(params.email ? RESEND_SECONDS : 0);
+  const [sent, setSent] = useState<string>();
+  const handled = useRef<string | undefined>(undefined);
+
+  // Opened from the link on a phone where the email is not known yet (for example a fresh install).
+  useEffect(() => {
+    if (params.email) return;
+    getPendingEmail()
+      .then((saved) => {
+        if (saved) setEmail(saved);
+        else setAskEmail(true);
+      })
+      .catch(() => setAskEmail(true));
+  }, [params.email]);
 
   useEffect(() => {
     if (seconds <= 0) return;
@@ -37,56 +57,70 @@ export function CodeScreen() {
     return () => clearTimeout(t);
   }, [seconds]);
 
-  const shakeStyle = useAnimatedStyle(() => ({ transform: [{ translateX: shake.value }] }));
-
-  const verify = async () => {
-    if (code.length !== CODE_LENGTH) {
-      setError(`Enter all ${CODE_LENGTH} digits.`);
-      return;
-    }
-    if (triesLeft <= 0) return;
-    setBusy(true);
-    try {
-      const ok = await verifyEmailCode(email, code);
-      if (ok) {
-        router.replace('/welcome/consent');
+  const finish = useCallback(
+    async (link: string, address: string) => {
+      if (!isValidEmail(address)) {
+        setAskEmail(true);
+        setError('Enter the email address the link was sent to.');
         return;
       }
-      const left = triesLeft - 1;
-      setTriesLeft(left);
-      setCode('');
-      setError(
-        left > 0
-          ? `That code is not right. You have ${left} ${left === 1 ? 'try' : 'tries'} left.`
-          : 'That code is not right. Ask for a new code.',
-      );
-      if (!reduceMotion) {
-        // .set() instead of .value = … keeps React Compiler happy (Reanimated 4).
-        shake.set(
-          withSequence(
-            withTiming(-8, { duration: 50 }),
-            withTiming(8, { duration: 50 }),
-            withTiming(-5, { duration: 50 }),
-            withTiming(0, { duration: 50 }),
-          ),
+      setBusy(true);
+      setError(undefined);
+      try {
+        const user = await completeEmailLink(address, link);
+        const { onboarded } = await ensureProfile(user.uid);
+        // Already set up on another phone: the session moves straight to Today.
+        if (!onboarded) router.replace('/welcome/consent');
+      } catch (e) {
+        const code = (e as { code?: string })?.code ?? '';
+        setError(
+          code.includes('invalid-action-code') || code.includes('expired')
+            ? 'This link has expired or was already used. Ask for a new one.'
+            : code.includes('invalid-email')
+              ? 'This link was sent to a different email. Check the address and try again.'
+              : 'We could not sign you in. Check your connection and try again.',
         );
+      } finally {
+        setBusy(false);
       }
-    } catch {
-      setError('We could not check the code. Check your connection and try again.');
-    } finally {
-      setBusy(false);
-    }
-  };
+    },
+    [router],
+  );
+
+  const badLink = Boolean(params.link) && !isEmailSignInLink(params.link!);
+
+  // Finish as soon as the link arrives and we know the email.
+  useEffect(() => {
+    const link = params.link;
+    if (!link || badLink || handled.current === link || !email || askEmail) return;
+    handled.current = link;
+    void finish(link, email);
+  }, [params.link, badLink, email, askEmail, finish]);
 
   const resend = async () => {
     try {
-      await sendEmailCode(email);
+      await sendEmailLink(email);
       setSeconds(RESEND_SECONDS);
-      setTriesLeft(CODE_TRIES);
       setError(undefined);
-      setCode('');
+      setSent('We sent a new link. Use the newest email.');
     } catch {
-      setError('We could not send a new code. Try again in a moment.');
+      setError('We could not send a new link. Try again in a moment.');
+    }
+  };
+
+  /** Development only: the Auth emulator does not send email, so fetch the link it would have sent. */
+  const openEmulatorLink = async () => {
+    setError(undefined);
+    try {
+      const link = await fetchEmulatorEmailLink(email);
+      if (!link) {
+        setError('No link found in the emulator yet. Send one first.');
+        return;
+      }
+      handled.current = link;
+      await finish(link, email);
+    } catch {
+      setError('Could not reach the Auth emulator. Is `npm run emulators` running?');
     }
   };
 
@@ -95,80 +129,89 @@ export function CodeScreen() {
 
   return (
     <OnboardingScreen back title="Check your email">
-      <AppText color="onSurfaceVariant">
-        We sent a 6-digit code to{' '}
-        <AppText weight="bold" color="onSurface">
-          {email}
+      {askEmail ? (
+        <>
+          <AppText color="onSurfaceVariant">To finish signing in, enter the email address the link was sent to.</AppText>
+          <TextField
+            label="Email"
+            value={email}
+            onChangeText={(t) => {
+              setEmail(t);
+              if (error) setError(undefined);
+            }}
+            placeholder="name@example.com"
+            keyboardType="email-address"
+            autoCapitalize="none"
+            autoCorrect={false}
+            autoComplete="email"
+            textContentType="emailAddress"
+          />
+          <Button
+            label="Continue"
+            block
+            busy={busy}
+            onPress={() => {
+              if (!params.link) return;
+              setAskEmail(false);
+              handled.current = params.link;
+              void finish(params.link, email);
+            }}
+          />
+        </>
+      ) : (
+        <AppText color="onSurfaceVariant">
+          We sent a sign-in link to{' '}
+          <AppText weight="bold" color="onSurface">
+            {email || 'your email'}
+          </AppText>
+          . Open the email on this phone and tap the link. It works for a limited time.
         </AppText>
-        . It works for 10 minutes.
-      </AppText>
-
-      {authPreviewMode && (
-        <Banner text="Preview: sign-in is not connected, so no email was sent. Any 6 digits work. 000000 acts as a wrong code." />
       )}
 
-      <View style={{ gap: spacing.xs }}>
-        <AppText variant="secondary">6-digit code</AppText>
-        <Animated.View style={shakeStyle}>
-          <TextInput
-            value={code}
-            onChangeText={(t) => {
-              setCode(t.replace(/\D/g, '').slice(0, CODE_LENGTH));
-              if (error && triesLeft > 0) setError(undefined);
-            }}
-            accessibilityLabel="6-digit code"
-            keyboardType="number-pad"
-            textContentType="oneTimeCode"
-            autoComplete="one-time-code"
-            maxLength={CODE_LENGTH}
-            placeholder="• • • • • •"
-            placeholderTextColor={colors.onSurfaceVariant}
-            editable={triesLeft > 0}
-            autoFocus
-            onSubmitEditing={verify}
-            style={[
-              styles.code,
-              {
-                fontSize: typography.title.fontSize,
-                color: colors.onSurface,
-                backgroundColor: colors.surface,
-                borderColor: error ? colors.error : colors.outline,
-                borderWidth: error ? 2 : 1,
-                borderRadius: radius.md,
-              },
-            ]}
-          />
-        </Animated.View>
-        {error && (
-          <View style={[styles.row, { gap: spacing.xs }]} accessibilityLiveRegion="assertive">
-            <Icon name="alert" size={20} color="error" />
-            <AppText variant="secondary" weight="semibold" color="error" style={styles.fill}>
-              {error}
-            </AppText>
-          </View>
-        )}
-      </View>
+      {busy && !askEmail && (
+        <AppText color="onSurfaceVariant" accessibilityLiveRegion="polite">
+          Signing you in…
+        </AppText>
+      )}
 
-      <Button label="Verify" block busy={busy} disabled={triesLeft <= 0} onPress={verify} />
+      {sent && !error && <Banner text={sent} />}
 
-      <View style={styles.resendRow}>
-        {seconds > 0 ? (
-          <AppText variant="secondary" color="onSurfaceVariant" accessibilityLiveRegion="none">
-            Resend code in {mm}:{ss}
+      {(error || badLink) && (
+        <View style={[styles.row, { gap: spacing.xs }]} accessibilityLiveRegion="assertive">
+          <Icon name="alert" size={20} color="error" />
+          <AppText variant="secondary" weight="semibold" color="error" style={styles.fill}>
+            {error ?? 'This link is not a Renoko sign-in link. Ask for a new one.'}
           </AppText>
-        ) : (
-          <Pressable onPress={resend} accessibilityRole="button" hitSlop={10} style={styles.link}>
+        </View>
+      )}
+
+      {usingEmulators && !askEmail && (
+        <>
+          <Banner text="Development: the Firebase emulator does not send email. Use the button below to open the link it created." />
+          <Button label="Open sign-in link (emulator)" variant="outlined" block busy={busy} onPress={openEmulatorLink} />
+        </>
+      )}
+
+      {!askEmail && (
+        <View style={styles.resendRow}>
+          {seconds > 0 ? (
+            <AppText variant="secondary" color="onSurfaceVariant" accessibilityLiveRegion="none">
+              Send again in {mm}:{ss}
+            </AppText>
+          ) : (
+            <Pressable onPress={resend} accessibilityRole="button" hitSlop={10} style={styles.link} disabled={!email}>
+              <AppText variant="secondary" weight="semibold" color="primary">
+                Send a new link
+              </AppText>
+            </Pressable>
+          )}
+          <Pressable onPress={() => router.replace('/welcome/email')} accessibilityRole="button" hitSlop={10} style={styles.link}>
             <AppText variant="secondary" weight="semibold" color="primary">
-              Send a new code
+              Use a different email
             </AppText>
           </Pressable>
-        )}
-        <Pressable onPress={() => router.back()} accessibilityRole="button" hitSlop={10} style={styles.link}>
-          <AppText variant="secondary" weight="semibold" color="primary">
-            Use a different email
-          </AppText>
-        </Pressable>
-      </View>
+        </View>
+      )}
     </OnboardingScreen>
   );
 }
@@ -176,7 +219,6 @@ export function CodeScreen() {
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   row: { flexDirection: 'row', alignItems: 'flex-start' },
-  code: { height: 64, textAlign: 'center', letterSpacing: 12, paddingHorizontal: 14 },
   resendRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' },
   link: { minHeight: 44, justifyContent: 'center' },
 });

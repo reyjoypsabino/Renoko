@@ -5,11 +5,13 @@ import { Alert, Pressable, StyleSheet, View } from 'react-native';
 import { AppText } from '@/components/app-text';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
+import { EmptyState } from '@/components/empty-state';
 import { Icon } from '@/components/icon/icon';
+import { MascotBanner } from '@/components/mascot-banner';
 import type { Appointment } from '@/data/types';
 import { useAppTheme } from '@/theme/theme-provider';
 
-import { checkupSubtitle, upcomingCheckups } from './checkup-logic';
+import { checkupSubtitle, formatWhen, nextCheckupTitle, upcomingCheckups } from './checkup-logic';
 import { removeAppointment, useAppointments } from './checkup-store';
 
 /** Meds › Check-ups: upcoming appointments the user added, plus "Add check-up". */
@@ -19,20 +21,30 @@ export function CheckupsList() {
   const all = useAppointments();
   const [now] = useState(() => new Date());
   const list = upcomingCheckups(all, now);
+  const next = list[0];
 
   return (
     <View style={{ gap: spacing.md }}>
-      {list.length === 0 ? (
-        <Card style={{ padding: spacing.lg, gap: spacing.sm }}>
-          <AppText weight="semibold">No check-ups yet</AppText>
-          <AppText color="onSurfaceVariant">Add your next doctor visit and Renoko will remind you before it.</AppText>
-        </Card>
+      {next ? (
+        <>
+          {/* The check-up mascot with how soon the next visit is; the full details are in the list below. */}
+          <MascotBanner
+            mascot="checkup"
+            title={nextCheckupTitle(new Date(next.startsAt), now)}
+            text={`${formatWhen(new Date(next.startsAt))} with ${next.doctor}`}
+          />
+          <Card>
+            {list.map((a, i) => (
+              <CheckupRow key={a.id} appointment={a} divider={i < list.length - 1} />
+            ))}
+          </Card>
+        </>
       ) : (
-        <Card>
-          {list.map((a, i) => (
-            <CheckupRow key={a.id} appointment={a} divider={i < list.length - 1} />
-          ))}
-        </Card>
+        <EmptyState
+          mascot="checkup"
+          title="No check-ups yet"
+          text="Add your next doctor visit and Renoko will remind you before it."
+        />
       )}
       <Button label="Add check-up" icon="plus" block onPress={() => router.push('/meds/add-checkup')} />
     </View>
