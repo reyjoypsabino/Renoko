@@ -80,3 +80,18 @@ export function doseReminderAt(dose: Dose, now: Date): Date | undefined {
   const at = scheduledToday(dose.snoozeAt ?? dose.scheduledAt, now);
   return at.getTime() > now.getTime() ? at : undefined;
 }
+
+/**
+ * The line under the reminder mascot on Today's schedule. Counts only; never names a medicine.
+ * Skipped doses count as handled, so a day with skips can still be "all done".
+ */
+export function scheduleSummary(doses: Dose[]): { title: string; text: string } {
+  const taken = doses.filter((d) => d.state === 'taken').length;
+  const handled = taken + doses.filter((d) => d.state === 'skipped').length;
+  const missed = doses.filter((d) => d.state === 'missed').length;
+  const left = doses.length - handled;
+  const count = `${taken} of ${doses.length} taken`;
+  if (left === 0) return { title: 'All done for today', text: count };
+  if (missed > 0) return { title: 'Time for your medicine', text: `${count} · ${missed} missed` };
+  return { title: 'Time for your medicine', text: `${count} · ${left} still to take` };
+}

@@ -86,16 +86,6 @@ export async function syncDoseReminders(doses: Dose[], remindersOn: ReadonlySet<
   }
 }
 
-/** Development only: a reminder for this dose in `seconds`, to check notifications without waiting. */
-export async function sendTestReminder(doseId: string, seconds = 60) {
-  if (!(await prepareReminders())) return false;
-  await Notifications.scheduleNotificationAsync({
-    content: { ...GENERIC, data: { kind: 'dose', doseId } satisfies ReminderData },
-    trigger: { type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds, channelId: CHANNEL_ID },
-  });
-  return true;
-}
-
 /** Tapping a reminder opens its full-screen reminder, also when the tap started the app. */
 export function useReminderTaps() {
   const router = useRouter();

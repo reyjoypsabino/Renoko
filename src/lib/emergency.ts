@@ -43,8 +43,42 @@ export function getRegion(): string | undefined {
   }
 }
 
-export function getEmergencyNumber(region = getRegion()): string {
+// Numbers the user set themselves, by region ("" key = no region). Loaded from the device at startup
+// (src/lib/preferences.ts), so the emergency button uses them offline and signed out.
+let customNumbers: Record<string, string> = {};
+
+export function setCustomNumbers(numbers: Record<string, string>) {
+  customNumbers = { ...numbers };
+}
+
+/** Renoko's standard number for the region (or 112), ignoring the user's own setting. */
+export function standardEmergencyNumber(region = getRegion()): string {
   return (region && byRegion[region]?.number) || fallback;
+}
+
+/** The user's own number for this region, if they set one. */
+export function customEmergencyNumber(region = getRegion()): string | undefined {
+  return customNumbers[region ?? ''];
+}
+
+/** What the emergency button calls: the user's own number for the region, else the standard one. */
+export function getEmergencyNumber(region = getRegion()): string {
+  return customEmergencyNumber(region) ?? standardEmergencyNumber(region);
+}
+
+/** Digits only, with an optional leading +; spaces and dashes removed. */
+export function cleanEmergencyNumber(text: string) {
+  const t = text.trim();
+  return (t.startsWith('+') ? '+' : '') + t.replace(/\D/g, '');
+}
+
+/** An error to show, or undefined when the number can be dialed (2 to 15 digits). */
+export function emergencyNumberError(text: string): string | undefined {
+  if (!text.trim()) return 'Enter a number';
+  if (/[^\d\s+()-]/.test(text)) return 'Use numbers only, like 911 or 117';
+  const digits = cleanEmergencyNumber(text).replace('+', '');
+  if (digits.length < 2 || digits.length > 15) return 'Use 2 to 15 digits';
+  return undefined;
 }
 
 // Suicide and crisis lines, shown with the emergency card for self-harm or suicide (CLAUDE.md).

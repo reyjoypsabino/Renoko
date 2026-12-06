@@ -5,7 +5,9 @@
 // - Only names without the EXPO_PUBLIC_ prefix are copied (those never go into the app).
 // - Stops with an error if a value that looks like a secret has the EXPO_PUBLIC_ prefix, because
 //   Expo would build it into the app where anyone can read it.
-// - Never prints values. Both files are gitignored.
+// - Model settings that are not secrets (CONFIG_NAMES) go to `functions/.env.local` instead, which the
+//   emulator loads as plain environment variables.
+// - Never prints values. All three files are gitignored.
 // Production secrets are set with `firebase functions:secrets:set NAME`, not from this file.
 
 const fs = require('fs');
@@ -14,6 +16,10 @@ const path = require('path');
 const root = path.join(__dirname, '..');
 const envPath = path.join(root, '.env');
 const outPath = path.join(root, 'functions', '.secret.local');
+const configPath = path.join(root, 'functions', '.env.local');
+
+/** Plain settings read with process.env in the functions, not defineSecret. */
+const CONFIG_NAMES = ['GEMINI_MODEL', 'GEMINI_THINKING'];
 
 /** Minimal .env parser: KEY=value lines, # comments, optional surrounding quotes. */
 function parseEnv(text) {
@@ -54,7 +60,20 @@ if (leaked.length) {
   process.exit(1);
 }
 
-const secrets = Object.entries(env).filter(([k, v]) => !k.startsWith('EXPO_PUBLIC_') && v);
+const config = Object.entries(env).filter(([k, v]) => CONFIG_NAMES.includes(k) && v);
+if (config.length) {
+  fs.writeFileSync(
+    configPath,
+    '# Generated from the root .env by scripts/sync-functions-secrets.js. Do not edit; do not commit.\n' +
+      config.map(([k, v]) => `${k}=${v}`).join('\n') +
+      '\n',
+  );
+  console.log(`sync-functions-secrets: wrote ${config.map(([k]) => k).join(', ')} to functions/.env.local`);
+} else if (fs.existsSync(configPath)) {
+  fs.unlinkSync(configPath);
+}
+
+const secrets = Object.entries(env).filter(([k, v]) => !k.startsWith('EXPO_PUBLIC_') && !CONFIG_NAMES.includes(k) && v);
 if (secrets.length === 0) {
   console.log('sync-functions-secrets: no server secrets set in .env. The assistant will answer "cannot answer right now".');
   process.exit(0);

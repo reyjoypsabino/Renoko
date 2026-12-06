@@ -11,6 +11,7 @@ import { Card } from './card';
 const mascots = {
   default: require('@/assets/images/mascot/default.png'),
   reminder: require('@/assets/images/mascot/reminder.png'),
+  noMedicine: require('@/assets/images/mascot/no-medicine.png'),
   checkup: require('@/assets/images/mascot/checkup-reminder.png'),
 } as const;
 

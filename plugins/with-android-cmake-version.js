@@ -12,6 +12,8 @@ const CMAKE_VERSION = '3.31.6';
 const MARKER = '// with-android-cmake-version';
 
 module.exports = function withAndroidCmakeVersion(config) {
+  // Only Windows needs this. Linux build servers (EAS) do not have this CMake version installed.
+  if (process.platform !== 'win32') return config;
   return withAppBuildGradle(config, (cfg) => {
     if (cfg.modResults.language !== 'groovy' || cfg.modResults.contents.includes(MARKER)) return cfg;
     cfg.modResults.contents = cfg.modResults.contents.replace(

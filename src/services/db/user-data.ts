@@ -23,7 +23,7 @@ import type { DoseRecord, EmergencyInfo, MedicineRecord, UserProfile, VitalRecor
 import type { Appointment } from '@/data/types';
 import { addDays, toDateKey } from '@/features/today/schedule-logic';
 
-import { db, firestoreWasTerminated } from '../firebase';
+import { db } from '../firebase';
 import { toAppointment, toDoseRecord, toMedicineRecord, toUserProfile, toVitalRecord } from './converters';
 
 // Writes are not awaited: offline, a write's promise only settles when the server confirms it, but
@@ -162,7 +162,6 @@ export async function clearLocalData() {
   stopUserSync();
   const firestore = db();
   await terminate(firestore);
-  firestoreWasTerminated();
   // Runs on the fresh (not yet started) instance, before anything else uses it.
   await clearPersistence(firestore);
 }
@@ -191,6 +190,8 @@ export async function ensureProfile(uid: string): Promise<{ onboarded: boolean }
 type ProfilePatch = Partial<{
   firstName: string | null;
   region: string | null;
+  birthDate: string | null;
+  sex: 'female' | 'male' | 'other' | null;
   aiConsent: boolean;
   dataConsentAt: Date;
   onboardedAt: Date;
@@ -306,6 +307,24 @@ export function addBloodPressure(r: { systolic: number; diastolic: number; pulse
   };
   if (r.pulse !== undefined) data.pulse = r.pulse;
   void setDoc(ref, data).catch(onWriteError('vital'));
+  return ref.id;
+}
+
+/** A one-number reading (blood sugar, weight, heart rate, blood oxygen). The form checks the range first. */
+export function addReading(
+  r: { type: 'blood-sugar' | 'weight' | 'heart-rate' | 'blood-oxygen'; value: number; unit: string },
+  measuredAt = new Date(),
+) {
+  const ref = doc(sub(requireUid(), 'vitals'));
+  void setDoc(ref, {
+    type: r.type,
+    value: r.value,
+    unit: r.unit,
+    measuredAt: Timestamp.fromDate(measuredAt),
+    source: 'manual',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  }).catch(onWriteError('vital'));
   return ref.id;
 }
 

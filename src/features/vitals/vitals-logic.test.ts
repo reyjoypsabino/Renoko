@@ -2,7 +2,20 @@ import { describe, expect, it } from '@jest/globals';
 
 import type { VitalRecord } from '@/data/records';
 
-import { bpInTarget, bpRows, bpTodayLabel, latestVitals, whenLabel } from './vitals-logic';
+import {
+  bpInTarget,
+  bpRows,
+  bpTodayLabel,
+  chartValues,
+  defaultUnit,
+  isSingleVital,
+  latestVitals,
+  parseReading,
+  rangeHint,
+  readingRows,
+  specFor,
+  whenLabel,
+} from './vitals-logic';
 
 // Synthetic readings only.
 const at = (d: number, h: number, m = 0) => new Date(2026, 10, d, h, m);
@@ -89,5 +102,90 @@ describe('bpTodayLabel', () => {
   it('shows the latest reading from today, ignoring other vitals', () => {
     const records = [bp('a', 128, 82, at(25, 8, 10)), bp('b', 131, 84, at(25, 11, 5)), weight('w', 68, at(25, 11, 30))];
     expect(bpTodayLabel(records, now)).toBe('131/84 at 11:05 am');
+  });
+});
+
+describe('one-number vitals', () => {
+  const sugar = (id: string, value: number, unit: string, when: Date): VitalRecord => ({
+    id,
+    type: 'blood-sugar',
+    value,
+    unit,
+    measuredAt: when,
+    source: 'manual',
+  });
+
+  it('knows which types are one number', () => {
+    expect(isSingleVital('weight')).toBe(true);
+    expect(isSingleVital('blood-oxygen')).toBe(true);
+    expect(isSingleVital('blood-pressure')).toBe(false);
+    expect(isSingleVital('mood')).toBe(false);
+  });
+
+  it('parses whole numbers and one decimal, with a dot or a comma', () => {
+    const kg = specFor('weight', 'kg');
+    expect(parseReading('68', kg)).toBe(68);
+    expect(parseReading('68.4', kg)).toBe(68.4);
+    expect(parseReading(' 68,4 ', kg)).toBe(68.4);
+    expect(parseReading('68.45', kg)).toBeUndefined();
+    const bpm = specFor('heart-rate', 'bpm');
+    expect(parseReading('72', bpm)).toBe(72);
+    expect(parseReading('72.5', bpm)).toBeUndefined();
+  });
+
+  it('rejects empty, non-numbers and typos outside the range', () => {
+    const mg = specFor('blood-sugar', 'mg/dL');
+    expect(parseReading('', mg)).toBeUndefined();
+    expect(parseReading('abc', mg)).toBeUndefined();
+    expect(parseReading('-5', mg)).toBeUndefined();
+    expect(parseReading('1200', mg)).toBeUndefined();
+    expect(parseReading('19', mg)).toBeUndefined();
+    expect(parseReading('600', mg)).toBe(600);
+    const spo2 = specFor('blood-oxygen', '%');
+    expect(parseReading('101', spo2)).toBeUndefined();
+    expect(parseReading('97', spo2)).toBe(97);
+  });
+
+  it('allows a decimal in mmol/L but not in mg/dL', () => {
+    expect(parseReading('5.6', specFor('blood-sugar', 'mmol/L'))).toBe(5.6);
+    expect(parseReading('5.6', specFor('blood-sugar', 'mg/dL'))).toBeUndefined();
+  });
+
+  it('explains the allowed range in plain words', () => {
+    expect(rangeHint(specFor('heart-rate', 'bpm'))).toBe('Enter a whole number from 20 to 250');
+    expect(rangeHint(specFor('weight', 'kg'))).toBe('Enter a number from 2 to 300');
+  });
+
+  it('falls back to the first unit for an unknown one', () => {
+    expect(specFor('weight', 'stone').unit).toBe('kg');
+  });
+
+  it('starts with the unit of the latest reading, else the region usual unit', () => {
+    expect(defaultUnit('weight', [], 'PH')).toBe('kg');
+    expect(defaultUnit('weight', [], 'US')).toBe('lb');
+    expect(defaultUnit('blood-sugar', [], 'GB')).toBe('mmol/L');
+    expect(defaultUnit('blood-sugar', [], undefined)).toBe('mg/dL');
+    const records = [sugar('a', 100, 'mg/dL', at(20, 8)), sugar('b', 5.4, 'mmol/L', at(24, 8))];
+    expect(defaultUnit('blood-sugar', records, 'US')).toBe('mmol/L');
+    expect(defaultUnit('weight', [weight('w', 150, at(24, 8))], 'US')).toBe('kg');
+  });
+
+  it('lists readings of one type, newest first, with their own unit', () => {
+    const records = [sugar('a', 100, 'mg/dL', at(23, 8)), sugar('b', 5.4, 'mmol/L', at(25, 8)), weight('w', 68, at(25, 9))];
+    expect(readingRows(records, 'blood-sugar', now)).toEqual([
+      { id: 'b', value: '5.4', unit: 'mmol/L', whenLabel: 'Today, 8:00 am', source: 'manual' },
+      { id: 'a', value: '100', unit: 'mg/dL', whenLabel: 'Mon, Nov 23, 8:00 am', source: 'manual' },
+    ]);
+  });
+
+  it('charts one unit only, oldest first, within the time range', () => {
+    const records = [
+      sugar('old', 90, 'mg/dL', at(1, 8)),
+      sugar('a', 110, 'mg/dL', at(24, 8)),
+      sugar('b', 5.4, 'mmol/L', at(24, 9)),
+      sugar('c', 95, 'mg/dL', at(22, 8)),
+    ];
+    const weekAgo = now.getTime() - 7 * 24 * 60 * 60_000;
+    expect(chartValues(records, 'blood-sugar', 'mg/dL', weekAgo)).toEqual([95, 110]);
   });
 });

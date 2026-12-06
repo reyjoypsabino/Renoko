@@ -10,12 +10,25 @@ import { ListRow } from '@/components/list-row';
 import { Screen, SectionTitle } from '@/components/screen';
 import { SegmentedControl } from '@/components/segmented-control';
 import type { BpTarget } from '@/data/records';
-import { addBloodPressure, useProfile, useVitalRecords } from '@/services/db/user-data';
+import { getRegion } from '@/lib/emergency';
+import { addBloodPressure, addReading, useProfile, useVitalRecords } from '@/services/db/user-data';
 import { useAppTheme } from '@/theme/theme-provider';
 
 import { AddBpSheet } from './add-bp-sheet';
+import { AddReadingSheet } from './add-reading-sheet';
 import { BpChart } from './bp-chart';
-import { bpInTarget, bpRows, type BpRow } from './vitals-logic';
+import { ValueChart } from './value-chart';
+import {
+  VITAL_LABEL,
+  bpInTarget,
+  bpRows,
+  chartValues,
+  defaultUnit,
+  isSingleVital,
+  readingRows,
+  type BpRow,
+  type SingleVitalType,
+} from './vitals-logic';
 
 const WEEK_MS = 7 * 24 * 60 * 60_000;
 const MONTH_MS = 30 * 24 * 60 * 60_000;
@@ -24,15 +37,28 @@ const MONTH_MS = 30 * 24 * 60 * 60_000;
 const statusOf = (r: BpRow, target?: BpTarget) => (target ? bpInTarget(r, target) : undefined);
 
 /**
- * Figma iOS "vitals / add" (22:146): blood pressure history plus the add sheet.
- * Readings come from Firestore users/{uid}/vitals; the target from users/{uid}.targets.
- * Other vital types reuse this layout once their designs are confirmed.
+ * One vital's history plus its add sheet. Route /vitals/[type]; `add=1` opens the sheet at once
+ * (from the Vitals "Add" picker). Readings come from Firestore users/{uid}/vitals.
  */
 export function VitalDetailScreen() {
-  const { type } = useLocalSearchParams<{ type: string }>();
+  const { type, add } = useLocalSearchParams<{ type: string; add?: string }>();
+  if (type === 'blood-pressure') return <BpDetail openAdd={add === '1'} />;
+  if (isSingleVital(type)) return <SingleVitalDetail type={type} openAdd={add === '1'} />;
+  return (
+    <Screen title="Not found" back>
+      <AppText color="onSurfaceVariant">This kind of reading is not in Renoko.</AppText>
+    </Screen>
+  );
+}
+
+/**
+ * Figma iOS "vitals / add" (22:146): blood pressure history plus the add sheet.
+ * The target comes from users/{uid}.targets.
+ */
+function BpDetail({ openAdd }: { openAdd: boolean }) {
   const { spacing } = useAppTheme();
   const [range, setRange] = useState<'week' | 'month'>('week');
-  const [sheet, setSheet] = useState(false);
+  const [sheet, setSheet] = useState(openAdd);
   const records = useVitalRecords();
   const target = useProfile()?.targets?.bloodPressure;
 
@@ -46,14 +72,6 @@ export function VitalDetailScreen() {
       .map((r) => ({ systolic: r.systolic!, diastolic: r.diastolic! }));
     return { readings: rows, chartPoints: inRange };
   }, [records, range]);
-
-  if (type !== 'blood-pressure') {
-    return (
-      <Screen title="Coming soon" back>
-        <AppText color="onSurfaceVariant">This view is only designed for blood pressure so far.</AppText>
-      </Screen>
-    );
-  }
 
   const latest = readings[0];
   const addButton = <Button label="Add" icon="plus" onPress={() => setSheet(true)} accessibilityHint="Add a blood pressure reading" />;
@@ -150,6 +168,121 @@ export function VitalDetailScreen() {
         onSave={(r) => {
           // Saved to the phone's Firestore cache at once and synced when online.
           addBloodPressure(r);
+          setSheet(false);
+        }}
+      />
+    </>
+  );
+}
+
+/**
+ * Blood sugar, weight, heart rate and blood oxygen: same layout as blood pressure, one number per reading.
+ * No targets yet and no "normal" or "high" labels: Renoko shows readings and does not judge them.
+ */
+function SingleVitalDetail({ type, openAdd }: { type: SingleVitalType; openAdd: boolean }) {
+  const { spacing } = useAppTheme();
+  const [range, setRange] = useState<'week' | 'month'>('week');
+  const [sheet, setSheet] = useState(openAdd);
+  const records = useVitalRecords();
+  const region = useProfile()?.region ?? getRegion();
+  const label = VITAL_LABEL[type];
+
+  const { rows, values, unit } = useMemo(() => {
+    const now = new Date();
+    const rows = readingRows(records, type, now);
+    // The chart uses the latest reading's unit, so kg and lb are never on one line.
+    const unit = rows[0]?.unit ?? defaultUnit(type, records, region);
+    const since = now.getTime() - (range === 'week' ? WEEK_MS : MONTH_MS);
+    return { rows, values: chartValues(records, type, unit, since), unit };
+  }, [records, type, range, region]);
+
+  const latest = rows[0];
+  const addButton = (
+    <Button label="Add" icon="plus" onPress={() => setSheet(true)} accessibilityHint={`Add a ${label.toLowerCase()} reading`} />
+  );
+
+  return (
+    <>
+      <Screen title={label} back actions={addButton}>
+        {latest ? (
+          <View accessible accessibilityLabel={`Latest ${latest.value} ${latest.unit}, ${latest.whenLabel}`}>
+            <View style={[styles.baseline, { gap: spacing.sm }]}>
+              <AppText variant="largeTitle">{latest.value}</AppText>
+              <AppText color="onSurfaceVariant">{latest.unit}</AppText>
+            </View>
+            <AppText variant="secondary" color="onSurfaceVariant">
+              {latest.whenLabel}
+            </AppText>
+          </View>
+        ) : (
+          <AppText color="onSurfaceVariant">No readings yet. Tap Add to save your first {label.toLowerCase()} reading.</AppText>
+        )}
+
+        {rows.length > 0 && (
+          <View style={{ marginTop: spacing.xl, gap: spacing.md }}>
+            <SegmentedControl
+              value={range}
+              onChange={setRange}
+              options={[
+                { value: 'week', label: 'Week' },
+                { value: 'month', label: 'Month' },
+              ]}
+            />
+            <Card style={{ padding: spacing.md, gap: spacing.sm }}>
+              {values.length > 0 ? (
+                <>
+                  <ValueChart values={values} />
+                  <AppText variant="secondary" color="onSurfaceVariant">
+                    Your readings in {unit}, oldest on the left.
+                  </AppText>
+                </>
+              ) : (
+                <AppText variant="secondary" color="onSurfaceVariant">
+                  No readings in {unit} in this time.
+                </AppText>
+              )}
+            </Card>
+          </View>
+        )}
+
+        {rows.length > 0 && (
+          <>
+            <SectionTitle>Readings</SectionTitle>
+            <Card>
+              {rows.map((r) => (
+                <View
+                  key={r.id}
+                  accessible
+                  accessibilityLabel={`${r.value} ${r.unit}, ${r.whenLabel}${r.source === 'device' ? ', from a device' : ''}`}
+                  style={[styles.reading, { paddingHorizontal: spacing.lg, paddingVertical: spacing.md }]}>
+                  <View>
+                    <View style={[styles.baseline, { gap: spacing.xs }]}>
+                      <AppText weight="bold">{r.value}</AppText>
+                      <AppText color="onSurfaceVariant">{r.unit}</AppText>
+                    </View>
+                    <AppText variant="secondary" color="onSurfaceVariant">
+                      {r.whenLabel}
+                    </AppText>
+                  </View>
+                </View>
+              ))}
+            </Card>
+          </>
+        )}
+
+        <AppText variant="secondary" color="onSurfaceVariant" style={{ marginTop: spacing.xl }}>
+          Renoko shows your readings. It does not diagnose. Ask your doctor or pharmacist what your numbers mean.
+        </AppText>
+      </Screen>
+
+      <AddReadingSheet
+        type={type}
+        initialUnit={defaultUnit(type, records, region)}
+        visible={sheet}
+        onClose={() => setSheet(false)}
+        onSave={(r) => {
+          // Saved to the phone's Firestore cache at once and synced when online.
+          addReading(r);
           setSheet(false);
         }}
       />

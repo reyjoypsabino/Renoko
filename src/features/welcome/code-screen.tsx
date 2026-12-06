@@ -9,7 +9,6 @@ import { Icon } from '@/components/icon/icon';
 import { TextField } from '@/components/text-field';
 import {
   completeEmailLink,
-  fetchEmulatorEmailLink,
   getPendingEmail,
   isEmailSignInLink,
   isValidEmail,
@@ -17,7 +16,6 @@ import {
   sendEmailLink,
 } from '@/services/auth';
 import { ensureProfile } from '@/services/db/user-data';
-import { usingEmulators } from '@/services/firebase';
 import { useAppTheme } from '@/theme/theme-provider';
 
 import { OnboardingScreen } from './onboarding-screen';
@@ -108,22 +106,6 @@ export function CodeScreen() {
     }
   };
 
-  /** Development only: the Auth emulator does not send email, so fetch the link it would have sent. */
-  const openEmulatorLink = async () => {
-    setError(undefined);
-    try {
-      const link = await fetchEmulatorEmailLink(email);
-      if (!link) {
-        setError('No link found in the emulator yet. Send one first.');
-        return;
-      }
-      handled.current = link;
-      await finish(link, email);
-    } catch {
-      setError('Could not reach the Auth emulator. Is `npm run emulators` running?');
-    }
-  };
-
   const mm = Math.floor(seconds / 60);
   const ss = String(seconds % 60).padStart(2, '0');
 
@@ -183,13 +165,6 @@ export function CodeScreen() {
             {error ?? 'This link is not a Renoko sign-in link. Ask for a new one.'}
           </AppText>
         </View>
-      )}
-
-      {usingEmulators && !askEmail && (
-        <>
-          <Banner text="Development: the Firebase emulator does not send email. Use the button below to open the link it created." />
-          <Button label="Open sign-in link (emulator)" variant="outlined" block busy={busy} onPress={openEmulatorLink} />
-        </>
       )}
 
       {!askEmail && (

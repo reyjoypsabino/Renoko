@@ -2,7 +2,16 @@ import { describe, expect, it } from '@jest/globals';
 
 import type { Dose } from '@/data/types';
 
-import { assignNext, doseReminderAt, formatTime, markTaken, nextDose, skipDose, snoozeDose } from './dose-logic';
+import {
+  assignNext,
+  doseReminderAt,
+  formatTime,
+  markTaken,
+  nextDose,
+  scheduleSummary,
+  skipDose,
+  snoozeDose,
+} from './dose-logic';
 
 // Synthetic doses only.
 const dose = (id: string, scheduledAt: string, state: Dose['state']): Dose => ({
@@ -129,5 +138,22 @@ describe('doseReminderAt', () => {
   it('clears the snooze time when the dose is taken', () => {
     const snoozed = snoozeDose([dose('c', '20:00', 'next')], 'c', at(20, 2));
     expect(markTaken(snoozed, 'c', at(20, 5))[0].snoozeAt).toBeUndefined();
+  });
+});
+
+describe('scheduleSummary', () => {
+  it('counts what is still to take', () => {
+    const doses = [dose('a', '08:00', 'taken'), dose('b', '13:00', 'next'), dose('c', '20:00', 'upcoming')];
+    expect(scheduleSummary(doses)).toEqual({ title: 'Time for your medicine', text: '1 of 3 taken · 2 still to take' });
+  });
+
+  it('says when a dose was missed', () => {
+    const doses = [dose('a', '08:00', 'missed'), dose('b', '20:00', 'upcoming')];
+    expect(scheduleSummary(doses).text).toBe('0 of 2 taken · 1 missed');
+  });
+
+  it('is all done when every dose is taken or skipped', () => {
+    const doses = [dose('a', '08:00', 'taken'), dose('b', '20:00', 'skipped')];
+    expect(scheduleSummary(doses)).toEqual({ title: 'All done for today', text: '1 of 2 taken' });
   });
 });

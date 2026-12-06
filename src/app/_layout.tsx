@@ -6,6 +6,7 @@ import { View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { AnimatedSplash, type SplashState } from '@/features/splash/animated-splash';
+import { AppLockProvider } from '@/lib/app-lock';
 import { SessionProvider, useSession } from '@/lib/session';
 import { ThemeProvider, useAppTheme } from '@/theme/theme-provider';
 
@@ -23,6 +24,7 @@ function RootStack() {
     session.status === 'error' ? 'error' : session.offline ? 'offline' : session.slow ? 'slow' : 'loading';
 
   return (
+    <AppLockProvider active={ready && session.onboarded}>
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
       {ready && (
@@ -49,6 +51,7 @@ function RootStack() {
         />
       )}
     </View>
+    </AppLockProvider>
   );
 }
 

@@ -34,7 +34,10 @@ export function Screen({ title, subtitle, back, actions, toolbar, children, with
 
   return (
     <View style={[styles.fill, { backgroundColor: colors.background }]}>
+      {/* "handled": a tap on a button while the keyboard is open presses the button the first time, instead of
+          only closing the keyboard. Touches in a sheet (Modal) pass through this ScrollView too. */}
       <ScrollView
+        keyboardShouldPersistTaps="handled"
         style={styles.fill}
         contentContainerStyle={{
           paddingTop: insets.top + (android ? 0 : spacing.sm),

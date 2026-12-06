@@ -1,11 +1,13 @@
 import { initializeApp } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import * as logger from 'firebase-functions/logger';
-import { defineSecret } from 'firebase-functions/params';
+import { defineSecret, defineString } from 'firebase-functions/params';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 
 import { askModel, ruleCheck, type AskResult, type SafetyLog } from './assistant';
 import { buildContext, type RawDoc } from './context';
+import { enforceAskLimit, writeAudit } from './limits';
 import { UNAVAILABLE_REPLY, parseAskInput } from './safety';
 
 // Renoko assistant backend (CLAUDE.md "AI assistant guardrails").
@@ -21,12 +23,17 @@ import { UNAVAILABLE_REPLY, parseAskInput } from './safety';
 // the audit entry records whose records were read and which kinds, not the values.
 //
 // Before real PHI: a signed BAA with the model provider is required (CLAUDE.md HIPAA).
-// PLANNED: App Check, per-user rate limit, chat history storage, audit log in a retained store.
+// Per-user rate limit and the audit log live in server-only collections (rateLimits, auditLogs; see limits.ts).
+// App Check is enforced when the ENFORCE_APP_CHECK parameter is "true" (needs App Check set up in the app first).
+// PLANNED: chat history storage.
 
 initializeApp();
 
-/** Set with `firebase functions:secrets:set ANTHROPIC_API_KEY`; for the emulator, functions/.secret.local. */
-const anthropicKey = defineSecret('ANTHROPIC_API_KEY');
+/** Set with `firebase functions:secrets:set GEMINI_API_KEY`; for the emulator, functions/.secret.local. */
+const geminiKey = defineSecret('GEMINI_API_KEY');
+
+/** Set to "true" once the app sends App Check tokens, so only the real app can call these functions. */
+const enforceAppCheck = defineString('ENFORCE_APP_CHECK', { default: 'false' });
 
 const log: SafetyLog = (event, fields) => (event.endsWith('_failed') ? logger.error : logger.info)(event, fields);
 
@@ -57,15 +64,18 @@ async function loadRecords(uid: string, now: Date) {
 }
 
 export const askRenoko = onCall(
-  { secrets: [anthropicKey], region: 'us-central1', timeoutSeconds: 60, memory: '256MiB', maxInstances: 10 },
+  { secrets: [geminiKey], region: 'us-central1', timeoutSeconds: 60, memory: '256MiB', maxInstances: 10, enforceAppCheck: enforceAppCheck.value() === 'true' },
   async (request): Promise<AskResult> => {
     const uid = request.auth?.uid;
     if (!uid) throw new HttpsError('unauthenticated', 'Sign in to use the assistant.');
     const input = parseAskInput(request.data);
     if (!input) throw new HttpsError('invalid-argument', 'The message is empty or too long.');
 
+    // Urgent and crisis messages are answered below without limits, so help is never rate limited.
     const flagged = ruleCheck(input, log);
     if (flagged) return flagged;
+
+    await enforceAskLimit(getFirestore(), uid);
 
     const now = new Date();
     let records: Awaited<ReturnType<typeof loadRecords>>;
@@ -78,7 +88,7 @@ export const askRenoko = onCall(
 
     if (records.profile?.aiConsent !== true) return { kind: 'consent' };
 
-    const apiKey = anthropicKey.value();
+    const apiKey = geminiKey.value();
     if (!apiKey) {
       logger.warn('ai_not_configured');
       return { kind: 'unavailable', reply: UNAVAILABLE_REPLY };
@@ -86,6 +96,40 @@ export const askRenoko = onCall(
 
     const context = buildContext(records, now);
     logger.info('audit_phi_read', { uid, purpose: 'assistant_reply', kinds: context.used });
+    await writeAudit(getFirestore(), { uid, action: 'assistant_read', kinds: context.used }).catch((e) =>
+      logger.error('audit_write_failed', { error: e instanceof Error ? e.name : 'unknown' }),
+    );
     return askModel(input, context, apiKey, log);
+  },
+);
+
+/**
+ * Delete the caller's account (CLAUDE.md HIPAA "user rights"): every document under users/{uid} (profile,
+ * medicines, doses, vitals, appointments, and any subcollection added later), then the sign-in account.
+ * Only the signed-in user can delete their own account; the uid comes from the verified ID token, never
+ * from the request. The audit entry records whose account was deleted, not what it held.
+ * Storage has no user files yet (scan photos stay on the phone); when scans move to Storage, delete
+ * users/{uid}/ there too. Backups age out within the retention window (policy, planned).
+ * PLANNED: require a recent sign-in (re-authentication) before deleting.
+ */
+export const deleteAccount = onCall(
+  { region: 'us-central1', timeoutSeconds: 120, memory: '256MiB', maxInstances: 5, enforceAppCheck: enforceAppCheck.value() === 'true' },
+  async (request): Promise<{ deleted: true }> => {
+    const uid = request.auth?.uid;
+    if (!uid) throw new HttpsError('unauthenticated', 'Sign in to delete your account.');
+    // A fixed word from the app's confirm step, so a stray call cannot delete an account.
+    if ((request.data as { confirm?: unknown } | undefined)?.confirm !== 'DELETE') {
+      throw new HttpsError('invalid-argument', 'Confirm the deletion first.');
+    }
+    try {
+      await getFirestore().recursiveDelete(getFirestore().collection('users').doc(uid));
+      await getAuth().deleteUser(uid);
+    } catch (e) {
+      logger.error('account_delete_failed', { uid, error: e instanceof Error ? e.name : 'unknown' });
+      throw new HttpsError('internal', 'Could not delete the account. Try again.');
+    }
+    logger.info('audit_account_deleted', { uid });
+    await writeAudit(getFirestore(), { uid, action: 'account_deleted' }).catch(() => {});
+    return { deleted: true };
   },
 );

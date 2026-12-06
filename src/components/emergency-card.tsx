@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import { callEmergency, getEmergencyNumber, getRegion, regionName } from '@/lib/emergency';
+import { callEmergency, customEmergencyNumber, getEmergencyNumber, getRegion, regionName, standardEmergencyNumber } from '@/lib/emergency';
 import { saveRegion } from '@/lib/preferences';
 import { useAppTheme } from '@/theme/theme-provider';
 
@@ -49,7 +49,9 @@ export function EmergencyCard({ title = 'Need help now?', onShareLocation }: Eme
       <CallEmergencyButton number={number} />
       <View style={{ gap: spacing.xs }}>
         <AppText variant="secondary" color="onSurfaceVariant">
-          Emergency number for {region ? regionName(region) : 'your region'}.
+          {customEmergencyNumber(region)
+            ? `Your own emergency number. Standard for ${region ? regionName(region) : 'your region'}: ${standardEmergencyNumber(region)}.`
+            : `Emergency number for ${region ? regionName(region) : 'your region'}.`}
         </AppText>
         <Pressable
           onPress={() => setPicking(true)}

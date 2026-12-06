@@ -7,7 +7,7 @@ import { Sparkline } from '@/components/sparkline';
 import type { VitalReading, VitalType } from '@/data/types';
 import { useAppTheme } from '@/theme/theme-provider';
 
-const vitalIcons: Record<VitalType, IconName> = {
+export const vitalIcons: Record<VitalType, IconName> = {
   'blood-pressure': 'heart',
   'blood-sugar': 'drop',
   weight: 'scale',

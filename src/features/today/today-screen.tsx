@@ -1,3 +1,4 @@
+import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
@@ -22,9 +23,10 @@ import { bpTodayLabel } from '@/features/vitals/vitals-logic';
 import { displayName } from '@/lib/display-name';
 import { useSession } from '@/lib/session';
 import { useMedicineRecords, useVitalRecords } from '@/services/db/user-data';
+import type { Dose } from '@/data/types';
 import { useAppTheme } from '@/theme/theme-provider';
 
-import { nextDose } from './dose-logic';
+import { nextDose, scheduleSummary } from './dose-logic';
 import { DoseRow } from './dose-row';
 import { doseActions, useDoses } from './dose-store';
 import { NextDoseCard } from './next-dose-card';
@@ -93,6 +95,7 @@ export function TodayScreen() {
       <SectionTitle>{"Today's schedule"}</SectionTitle>
       {doses.length > 0 ? (
         <Card>
+          <ScheduleHeader doses={doses} />
           {doses.map((dose) => (
             <DoseRow
               key={dose.id}
@@ -104,7 +107,7 @@ export function TodayScreen() {
         </Card>
       ) : medicines.length === 0 ? (
         <EmptyState
-          mascot="reminder"
+          mascot="noMedicine"
           title="No medicines yet"
           text="Add your first medicine and Renoko will remind you when it is time to take it.">
           <Button
@@ -186,7 +189,39 @@ export function TodayScreen() {
   );
 }
 
+/** Reminder mascot at the top of Today's schedule, with how many doses are taken. Decorative image. */
+function ScheduleHeader({ doses }: { doses: Dose[] }) {
+  const { colors, spacing } = useAppTheme();
+  const { title, text } = scheduleSummary(doses);
+  return (
+    <View
+      accessible
+      accessibilityLabel={`${title}. ${text}`}
+      style={[
+        styles.scheduleHeader,
+        { padding: spacing.md, gap: spacing.md, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.divider },
+      ]}>
+      <Image
+        source={require('@/assets/images/mascot/reminder.png')}
+        style={styles.scheduleMascot}
+        contentFit="contain"
+        accessibilityIgnoresInvertColors
+        accessible={false}
+      />
+      <View style={styles.flexOne}>
+        <AppText variant="section">{title}</AppText>
+        <AppText variant="secondary" color="onSurfaceVariant">
+          {text}
+        </AppText>
+      </View>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  scheduleHeader: { flexDirection: 'row', alignItems: 'center' },
+  scheduleMascot: { width: 72, height: 84 },
+  flexOne: { flex: 1 },
   tiles: { flexDirection: 'row' },
   iconButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
 });

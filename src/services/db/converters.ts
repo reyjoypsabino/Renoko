@@ -134,6 +134,8 @@ export function toUserProfile(d: Data): UserProfile {
   return {
     firstName: str(d.firstName) || undefined,
     region: str(d.region) || undefined,
+    birthDate: /^\d{4}-\d{2}-\d{2}$/.test(str(d.birthDate) ?? '') ? str(d.birthDate) : undefined,
+    sex: d.sex === 'female' || d.sex === 'male' || d.sex === 'other' ? d.sex : undefined,
     aiConsent: d.aiConsent === true,
     dataConsentAt: toDate(d.dataConsentAt),
     onboardedAt: toDate(d.onboardedAt),

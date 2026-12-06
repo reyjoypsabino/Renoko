@@ -163,6 +163,23 @@ describe('users/{uid}', () => {
     await assertFails(setDoc(doc(alice(), 'users/alice'), { ...base, emergency: { secret: 'x' } }));
   });
 
+  it('validates birthday and sex, and lets the owner clear them', async () => {
+    const ref = () => doc(alice(), 'users/alice');
+    await assertSucceeds(setDoc(ref(), { ...profile(), birthDate: '1956-03-04', sex: 'female' }));
+    await assertSucceeds(updateDoc(ref(), { birthDate: null, sex: null, updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(ref(), { birthDate: '03/04/1956', updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(ref(), { birthDate: Timestamp.fromMillis(0), updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(ref(), { sex: 'unknown', updatedAt: serverTimestamp() }));
+  });
+
+  it('lets the owner save emergency contacts, up to 10', async () => {
+    const ref = () => doc(alice(), 'users/alice');
+    await assertSucceeds(setDoc(ref(), profile()));
+    const contact = { name: 'Ana Test', relation: 'Daughter', phone: '0917 000 0001' };
+    await assertSucceeds(updateDoc(ref(), { emergency: { contacts: [contact], allergies: 'Penicillin' }, updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(ref(), { emergency: { contacts: Array(11).fill(contact) }, updatedAt: serverTimestamp() }));
+  });
+
   it('does not allow deleting the profile from the app', async () => {
     await seed('users/alice', { aiConsent: false });
     await assertFails(deleteDoc(doc(alice(), 'users/alice')));
@@ -258,6 +275,23 @@ describe('vitals', () => {
         ...created(),
       }),
     );
+  });
+
+  it('accepts blood sugar, heart rate and blood oxygen readings from the add form', async () => {
+    const reading = (type: string, value: number, unit: string) => ({
+      type,
+      value,
+      unit,
+      measuredAt: Timestamp.now(),
+      source: 'manual',
+      ...created(),
+    });
+    await assertSucceeds(setDoc(doc(alice(), 'users/alice/vitals/s1'), reading('blood-sugar', 5.6, 'mmol/L')));
+    await assertSucceeds(setDoc(doc(alice(), 'users/alice/vitals/s2'), reading('blood-sugar', 110, 'mg/dL')));
+    await assertSucceeds(setDoc(doc(alice(), 'users/alice/vitals/h1'), reading('heart-rate', 72, 'bpm')));
+    await assertSucceeds(setDoc(doc(alice(), 'users/alice/vitals/o1'), reading('blood-oxygen', 97, '%')));
+    await assertFails(setDoc(doc(alice(), 'users/alice/vitals/o2'), reading('blood-oxygen', 5000, '%')));
+    await assertFails(setDoc(doc(alice(), 'users/alice/vitals/w1'), { ...reading('weight', 68, 'kg'), systolic: 120 }));
   });
 
   it('rejects impossible or mixed readings', async () => {

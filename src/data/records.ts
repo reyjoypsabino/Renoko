@@ -72,6 +72,10 @@ export type UserProfile = {
   firstName?: string;
   /** ISO 3166 country code, e.g. "PH". Also kept on the device so Emergency works signed out. */
   region?: string;
+  /** "YYYY-MM-DD". Age is derived from it, never stored. */
+  birthDate?: string;
+  /** Optional; not set means "prefer not to say". */
+  sex?: 'female' | 'male' | 'other';
   aiConsent: boolean;
   dataConsentAt?: Date;
   /** Set when the welcome flow is finished. */

@@ -142,9 +142,10 @@ export function AskScreen() {
   };
 
   return (
-    <KeyboardAvoidingView
-      style={{ flex: 1, backgroundColor: colors.background }}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+    // "padding" on both platforms (Expo keyboard guide): Android is edge-to-edge, so the window does not
+    // resize for the keyboard. "height" changed this view's own size, which re-measured against the tab bar
+    // hiding and showing and made the screen jump up and down in a loop.
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.background }} behavior="padding">
       {/* Figma "Navigation/Chat header" */}
       <View style={{ paddingTop: insets.top + (Platform.OS === 'android' ? spacing.xs : spacing.sm), paddingHorizontal: 17 }}>
         <View style={[styles.headerRow, Platform.OS === 'android' && styles.appBar]}>

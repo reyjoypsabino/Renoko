@@ -95,13 +95,15 @@ service cloud.firestore {
     function validProfile() {
       let d = data();
       return d.keys().hasOnly([
-          'firstName', 'region', 'aiConsent', 'dataConsentAt', 'onboardedAt',
+          'firstName', 'region', 'birthDate', 'sex', 'aiConsent', 'dataConsentAt', 'onboardedAt',
           'emergency', 'targets', 'createdAt', 'updatedAt'
         ])
         && d.keys().hasAll(['aiConsent', 'createdAt', 'updatedAt'])
         && d.aiConsent is bool
         && optText(d, 'firstName', 50)
         && (!('region' in d) || d.region == null || d.region.matches('^[A-Z]{2}$'))
+        && (!('birthDate' in d) || d.birthDate == null || isDate(d.birthDate))
+        && (!('sex' in d) || d.sex == null || d.sex in ['female', 'male', 'other'])
         && optTimestamp(d, 'dataConsentAt')
         && optTimestamp(d, 'onboardedAt')
         && (!('emergency' in d) || validEmergency(d.emergency))

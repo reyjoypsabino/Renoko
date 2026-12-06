@@ -1,5 +1,6 @@
 import {
   GoogleAuthProvider,
+  OAuthProvider,
   getIdToken,
   isSignInWithEmailLink,
   onAuthStateChanged,
@@ -16,10 +17,11 @@ import {
   isSuccessResponse,
   statusCodes,
 } from '@react-native-google-signin/google-signin';
+import * as AppleAuthentication from 'expo-apple-authentication';
+import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 
-import { AUTH_EMULATOR_URL, auth, firebaseProjectId, usingEmulators } from './firebase';
-import { emulatorGoogleIdToken } from './google-emulator';
+import { auth, firebaseProjectId } from './firebase';
 
 // Sign-in with Firebase Auth: a passwordless email link (no password or code to remember, WCAG 3.3.8)
 // or Google. Never log email addresses, tokens or links (they sign a person in).
@@ -122,30 +124,10 @@ export async function completeEmailLink(email: string, link: string): Promise<Au
   return toAuthUser(result.user);
 }
 
-/**
- * Development only: the Auth emulator does not send email. It keeps the links it would have sent,
- * so the app can fetch the newest one for this address. Never available in release builds.
- */
-export async function fetchEmulatorEmailLink(email: string): Promise<string | undefined> {
-  if (!usingEmulators) return undefined;
-  const res = await fetch(`${AUTH_EMULATOR_URL}/emulator/v1/projects/${firebaseProjectId()}/oobCodes`);
-  if (!res.ok) return undefined;
-  const body = (await res.json()) as { oobCodes?: { email: string; requestType: string; oobLink: string }[] };
-  const target = email.trim().toLowerCase();
-  const links = (body.oobCodes ?? []).filter((c) => c.requestType === 'EMAIL_SIGNIN' && c.email.toLowerCase() === target);
-  return links.at(-1)?.oobLink;
-}
-
 // ---------- Google ----------
 
 /** Web client id from the Firebase project (OAuth client type 3). Not a secret. */
 const googleWebClientId = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID;
-
-/**
- * Development builds without a real Google client use test Google accounts on the Auth emulator
- * (no Google servers, synthetic accounts only). Real Google sign-in needs a real Firebase project.
- */
-export const googleUsesEmulatorAccounts = usingEmulators && !googleWebClientId;
 
 let googleConfigured = false;
 
@@ -184,17 +166,29 @@ export async function signInWithGoogle(): Promise<AuthUser | null> {
   }
 }
 
-/**
- * Development only: sign in as a test Google account on the Auth emulator. The emulator accepts an
- * unsigned Google token, so this exercises the same Firebase Google provider path without Google.
- */
-export async function signInWithEmulatorGoogle(email: string): Promise<AuthUser> {
-  if (!usingEmulators) throw new GoogleSignInError('not-configured');
+// ---------- Apple (iOS) ----------
+
+/** Whether Sign in with Apple can be offered on this phone (iOS 13 or later). */
+export const appleSignInAvailable = () => AppleAuthentication.isAvailableAsync().catch(() => false);
+
+/** Resolves with the user, or null when they closed the Apple sheet. Never log the token or nonce. */
+export async function signInWithApple(): Promise<AuthUser | null> {
   try {
-    const credential = GoogleAuthProvider.credential(emulatorGoogleIdToken(email));
+    // Apple gets the hash of a one-time value; Firebase gets the value itself, so a stolen token cannot be replayed.
+    const rawNonce = Array.from(await Crypto.getRandomBytesAsync(16), (b) => b.toString(16).padStart(2, '0')).join('');
+    const nonce = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, rawNonce);
+    const apple = await AppleAuthentication.signInAsync({
+      requestedScopes: [AppleAuthentication.AppleAuthenticationScope.FULL_NAME, AppleAuthentication.AppleAuthenticationScope.EMAIL],
+      nonce,
+    });
+    if (!apple.identityToken) throw new GoogleSignInError('setup');
+    const credential = new OAuthProvider('apple.com').credential({ idToken: apple.identityToken, rawNonce });
     const result = await signInWithCredential(auth(), credential);
-    return toAuthUser(result.user);
+    const given = apple.fullName?.givenName?.trim();
+    return { ...toAuthUser(result.user), givenName: given || toAuthUser(result.user).givenName };
   } catch (e) {
+    if (isErrorWithCode(e) && e.code === statusCodes.SIGN_IN_CANCELLED) return null;
+    if ((e as { code?: string })?.code === 'ERR_REQUEST_CANCELED') return null;
     throw new GoogleSignInError(googleFailure(e));
   }
 }

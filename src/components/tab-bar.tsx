@@ -83,7 +83,8 @@ function NavigationBar({ state, descriptors, navigateToTab }: BottomTabBarProps)
 function useKeyboardOpen() {
   const [open, setOpen] = useState(false);
   useEffect(() => {
-    const show = Keyboard.addListener('keyboardDidShow', () => setOpen(true));
+    // A hardware keyboard (or the emulator's) reports "shown" with zero height; keep the bar then.
+    const show = Keyboard.addListener('keyboardDidShow', (e) => setOpen(e.endCoordinates.height > 0));
     const hide = Keyboard.addListener('keyboardDidHide', () => setOpen(false));
     return () => {
       show.remove();

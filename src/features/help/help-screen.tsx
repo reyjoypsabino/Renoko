@@ -1,4 +1,4 @@
-import { StyleSheet, View } from 'react-native';
+import { Alert, Linking, StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/app-text';
 import { Card } from '@/components/card';
@@ -18,6 +18,17 @@ const redFlags = [
   'Seizure, fainting, or sudden confusion',
   'Thoughts of ending your life (also call a crisis line)',
 ];
+
+/**
+ * Opens Google Maps (the app if installed, else the browser) searching for clinics near the phone's location.
+ * No API key, and Renoko sends nothing: Maps uses its own location permission. Needs internet; the emergency
+ * call above does not.
+ */
+function openClinicsNearMe() {
+  Linking.openURL('https://www.google.com/maps/search/?api=1&query=clinic%20near%20me').catch(() =>
+    Alert.alert('Could not open maps', 'Check your internet connection. For an emergency, call the number above.'),
+  );
+}
 
 const firstAidGuides = ['CPR for an adult', 'Choking', 'Heavy bleeding', 'Burns', 'Allergic reaction'];
 
@@ -47,7 +58,12 @@ export function HelpScreen() {
       </Card>
 
       <SectionTitle>Find care</SectionTitle>
-      <ListRow icon="clinic" title="Clinics near me" subtitle="12 nearby, saved for offline" onPress={() => {}} />
+      <ListRow
+        icon="clinic"
+        title="Clinics near me"
+        subtitle="Opens Google Maps. Needs internet"
+        onPress={openClinicsNearMe}
+      />
 
       <View style={[styles.sectionRow, { marginTop: spacing.xl, marginBottom: spacing.md }]}>
         <AppText variant="section" accessibilityRole="header">

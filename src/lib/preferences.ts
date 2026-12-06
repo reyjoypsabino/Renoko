@@ -1,12 +1,14 @@
 import * as SecureStore from 'expo-secure-store';
 
-import { setRegionOverride } from './emergency';
+import { setCustomNumbers, setRegionOverride } from './emergency';
 
 // Small on-device settings. Kept in expo-secure-store (encrypted), never AsyncStorage (CLAUDE.md HIPAA).
 // Nothing here is sent anywhere. Never log these values.
 const KEYS = {
   region: 'renoko.region',
   appearance: 'renoko.appearance',
+  /** JSON {region: number} of emergency numbers the user set. */
+  emergencyNumbers: 'renoko.emergencyNumbers',
 } as const;
 
 /**
@@ -40,7 +42,33 @@ export type Preferences = {
 export async function loadPreferences(): Promise<Preferences> {
   const region = await SecureStore.getItemAsync(KEYS.region);
   setRegionOverride(region ?? undefined);
+  setCustomNumbers(await loadCustomNumbers());
   return { region: region ?? undefined };
+}
+
+async function loadCustomNumbers(): Promise<Record<string, string>> {
+  try {
+    const parsed: unknown = JSON.parse((await SecureStore.getItemAsync(KEYS.emergencyNumbers)) ?? '{}');
+    if (!parsed || typeof parsed !== 'object') return {};
+    return Object.fromEntries(
+      Object.entries(parsed).filter((e): e is [string, string] => typeof e[1] === 'string' && /^\+?\d{2,15}$/.test(e[1])),
+    );
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Set (or with undefined, remove) the user's own emergency number for a region. Kept on this phone only,
+ * so it works offline and signed out, and stays after sign-out like the region does.
+ */
+export async function saveCustomNumber(region: string | undefined, number: string | undefined) {
+  const numbers = await loadCustomNumbers();
+  const key = region ?? '';
+  if (number) numbers[key] = number;
+  else delete numbers[key];
+  setCustomNumbers(numbers);
+  await SecureStore.setItemAsync(KEYS.emergencyNumbers, JSON.stringify(numbers));
 }
 
 export async function saveRegion(region: string) {

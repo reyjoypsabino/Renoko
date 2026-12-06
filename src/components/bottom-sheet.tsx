@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAppTheme } from '@/theme/theme-provider';
@@ -19,7 +19,9 @@ export function BottomSheet({ visible, title, onClose, children }: BottomSheetPr
   const insets = useSafeAreaInsets();
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      {/* "padding" on Android too: the app is edge-to-edge, so the window does not resize for the keyboard
+          and without it the keyboard covers the sheet's fields and buttons. */}
+      <KeyboardAvoidingView style={styles.fill} behavior="padding">
         <Pressable
           style={[styles.fill, styles.scrim]}
           onPress={onClose}
