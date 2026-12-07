@@ -1,0 +1,8 @@
+{
+  "name": "Renoko",
+  "description": "AI health companion for managing daily medicines, vitals, check-ups, and offline emergency help.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

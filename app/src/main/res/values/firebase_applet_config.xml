@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<resources>
+    <string name="firestore_database_id" translatable="false">ai-studio-android-renoko-c31c69b6-58ab-47b1-b032-aa2231b94811</string>
+    <string name="recaptcha_site_key" translatable="false">6LcyQkEuAAAAABGPN9co5VxCio6nYX-W7w9KG71o</string>
+</resources>

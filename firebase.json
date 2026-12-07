@@ -1,5 +1,6 @@
 {
   "firestore": {
+    "database": "ai-studio-android-renoko-c31c69b6-58ab-47b1-b032-aa2231b94811",
     "rules": "firebase/firestore.rules",
     "indexes": "firebase/firestore.indexes.json"
   },
@@ -13,7 +14,7 @@
     },
     "firestore": {
       "host": "0.0.0.0",
-      "port": 8080
+      "port": 8085
     },
     "storage": {
       "host": "0.0.0.0",

@@ -8,17 +8,28 @@ import type { ConfigContext, ExpoConfig } from 'expo/config';
 // real project's google-services.json (an EAS "file" environment variable, or a local path), and the
 // email sign-in link domain follows that project. These files are app config, not secrets.
 const DEFAULT_GOOGLE_SERVICES = './firebase/config/google-services.json';
+const DEFAULT_FIRESTORE_DATABASE_ID = 'ai-studio-android-renoko-c31c69b6-58ab-47b1-b032-aa2231b94811';
 
-function projectIdOf(file: string): string {
-  const json = JSON.parse(fs.readFileSync(path.resolve(file), 'utf8')) as { project_info?: { project_id?: string } };
-  const id = json.project_info?.project_id;
-  if (!id) throw new Error(`No project_info.project_id in ${file}`);
-  return id;
+type GoogleServicesJson = {
+  project_info?: { project_id?: string };
+  client?: {
+    oauth_client?: { client_id?: string; client_type?: number }[];
+  }[];
+};
+
+function readGoogleServices(file: string): { projectId: string; webClientId?: string } {
+  const json = JSON.parse(fs.readFileSync(path.resolve(file), 'utf8')) as GoogleServicesJson;
+  const projectId = json.project_info?.project_id;
+  if (!projectId) throw new Error(`No project_info.project_id in ${file}`);
+  const webClientId = json.client
+    ?.flatMap((c) => c.oauth_client ?? [])
+    .find((o) => o.client_type === 3 && o.client_id)?.client_id;
+  return { projectId, webClientId };
 }
 
 export default ({ config }: ConfigContext): ExpoConfig => {
   const googleServicesFile = process.env.GOOGLE_SERVICES_JSON || DEFAULT_GOOGLE_SERVICES;
-  const projectId = projectIdOf(googleServicesFile);
+  const { projectId, webClientId } = readGoogleServices(googleServicesFile);
   const authDomain = `${projectId}.firebaseapp.com`;
 
   if (process.env.EXPO_PUBLIC_TEST_BUILD === '1' && projectId.startsWith('demo-')) {
@@ -26,6 +37,14 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   }
 
   const android = config.android ?? {};
+  const existingExtra = (config.extra ?? {}) as Record<string, unknown>;
+  const existingFirebase = (existingExtra.firebase ?? {}) as Record<string, unknown>;
+  const firestoreDatabaseId =
+    process.env.EXPO_PUBLIC_FIRESTORE_DATABASE_ID ||
+    (typeof existingFirebase.firestoreDatabaseId === 'string' ? existingFirebase.firestoreDatabaseId : undefined) ||
+    DEFAULT_FIRESTORE_DATABASE_ID;
+  const googleWebClientId = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || webClientId;
+
   return {
     ...(config as ExpoConfig),
     ios: {
@@ -41,6 +60,14 @@ export default ({ config }: ConfigContext): ExpoConfig => {
           d.host?.endsWith('.firebaseapp.com') ? { ...d, host: authDomain } : d,
         ),
       })),
+    },
+    extra: {
+      ...existingExtra,
+      firebase: {
+        ...existingFirebase,
+        firestoreDatabaseId,
+        ...(googleWebClientId ? { googleWebClientId } : {}),
+      },
     },
   };
 };

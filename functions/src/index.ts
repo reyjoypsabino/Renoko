@@ -35,13 +35,23 @@ const geminiKey = defineSecret('GEMINI_API_KEY');
 /** Set to "true" once the app sends App Check tokens, so only the real app can call these functions. */
 const enforceAppCheck = defineString('ENFORCE_APP_CHECK', { default: 'false' });
 
+/** Named Firestore database ID provisioned for Renoko. */
+const firestoreDatabaseId = defineString('FIRESTORE_DATABASE_ID', {
+  default: 'ai-studio-android-renoko-c31c69b6-58ab-47b1-b032-aa2231b94811',
+});
+
+const firestoreDb = () => {
+  const id = firestoreDatabaseId.value();
+  return id && id !== '(default)' ? getFirestore(id) : getFirestore();
+};
+
 const log: SafetyLog = (event, fields) => (event.endsWith('_failed') ? logger.error : logger.info)(event, fields);
 
 /** How far back readings are read for the summary. */
 const VITALS_DAYS = 30;
 
 async function loadRecords(uid: string, now: Date) {
-  const db = getFirestore();
+  const db = firestoreDb();
   const user = db.collection('users').doc(uid);
   const since = new Date(now.getTime() - VITALS_DAYS * 24 * 60 * 60 * 1000);
   // Doses are keyed by local date; reading from yesterday on covers every time zone.
@@ -75,7 +85,7 @@ export const askRenoko = onCall(
     const flagged = ruleCheck(input, log);
     if (flagged) return flagged;
 
-    await enforceAskLimit(getFirestore(), uid);
+    await enforceAskLimit(firestoreDb(), uid);
 
     const now = new Date();
     let records: Awaited<ReturnType<typeof loadRecords>>;
@@ -96,7 +106,7 @@ export const askRenoko = onCall(
 
     const context = buildContext(records, now);
     logger.info('audit_phi_read', { uid, purpose: 'assistant_reply', kinds: context.used });
-    await writeAudit(getFirestore(), { uid, action: 'assistant_read', kinds: context.used }).catch((e) =>
+    await writeAudit(firestoreDb(), { uid, action: 'assistant_read', kinds: context.used }).catch((e) =>
       logger.error('audit_write_failed', { error: e instanceof Error ? e.name : 'unknown' }),
     );
     return askModel(input, context, apiKey, log);
@@ -122,14 +132,15 @@ export const deleteAccount = onCall(
       throw new HttpsError('invalid-argument', 'Confirm the deletion first.');
     }
     try {
-      await getFirestore().recursiveDelete(getFirestore().collection('users').doc(uid));
+      const db = firestoreDb();
+      await db.recursiveDelete(db.collection('users').doc(uid));
       await getAuth().deleteUser(uid);
     } catch (e) {
       logger.error('account_delete_failed', { uid, error: e instanceof Error ? e.name : 'unknown' });
       throw new HttpsError('internal', 'Could not delete the account. Try again.');
     }
     logger.info('audit_account_deleted', { uid });
-    await writeAudit(getFirestore(), { uid, action: 'account_deleted' }).catch(() => {});
+    await writeAudit(firestoreDb(), { uid, action: 'account_deleted' }).catch(() => {});
     return { deleted: true };
   },
 );

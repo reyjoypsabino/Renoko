@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Renoko</string>
+    <string name="tagline">Your calm health companion for medicines, vitals, and emergency help.</string>
+    <string name="sign_in_with_google">Continue with Google</string>
+    <string name="emergency_help">Emergency Help</string>
+    <string name="tab_today">Today</string>
+    <string name="tab_meds">Meds</string>
+    <string name="tab_ask">Ask</string>
+    <string name="tab_vitals">Vitals</string>
+    <string name="tab_help">Help</string>
+    <string name="ask_disclaimer">Health-only AI guide, not a doctor. No diagnoses.</string>
+    <string name="ask_greeting">Hi, I am Renoko, an AI assistant intended only for your health. Type or tap the microphone to ask me about symptoms, gentle home remedies, what a medicine is commonly used for, or your vitals and check-ups. I do not diagnose or change doses.</string>
+    <string name="vitals_disclaimer">Renoko shows your readings. It does not diagnose. Your target ranges are set by you and your doctor.</string>
+</resources>

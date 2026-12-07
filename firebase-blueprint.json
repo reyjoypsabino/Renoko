@@ -1,0 +1,118 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Signed-in user profile, consent timestamps, emergency details, and vital targets",
+      "type": "object",
+      "properties": {
+        "firstName": { "type": "string" },
+        "region": { "type": "string" },
+        "birthDate": { "type": "string" },
+        "sex": { "type": "string" },
+        "aiConsent": { "type": "boolean" },
+        "dataConsentAt": { "type": "string", "format": "date-time" },
+        "onboardedAt": { "type": "string", "format": "date-time" },
+        "emergency": { "type": "object" },
+        "targets": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["aiConsent", "createdAt", "updatedAt"]
+    },
+    "Medicine": {
+      "title": "Medicine",
+      "description": "User medicine schedule and reminder configuration",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "strength": { "type": "string" },
+        "form": { "type": "string" },
+        "amount": { "type": "string" },
+        "food": { "type": "string" },
+        "notes": { "type": "string" },
+        "times": { "type": "array", "items": { "type": "string" } },
+        "startDate": { "type": "string" },
+        "endDate": { "type": "string" },
+        "remindersOn": { "type": "boolean" },
+        "pillsLeft": { "type": "integer" },
+        "fromScan": { "type": "boolean" },
+        "timeZone": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "strength", "form", "amount", "food", "times", "startDate", "remindersOn", "fromScan", "timeZone", "createdAt", "updatedAt"]
+    },
+    "Dose": {
+      "title": "Dose",
+      "description": "Recorded status for a scheduled dose keyed by medicineId_date_HHmm",
+      "type": "object",
+      "properties": {
+        "medicineId": { "type": "string" },
+        "date": { "type": "string" },
+        "time": { "type": "string" },
+        "state": { "type": "string" },
+        "takenAt": { "type": "string", "format": "date-time" },
+        "snoozedUntil": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["medicineId", "date", "time", "state", "updatedAt"]
+    },
+    "Appointment": {
+      "title": "Appointment",
+      "description": "Upcoming check-up appointment and reminder setting",
+      "type": "object",
+      "properties": {
+        "doctor": { "type": "string" },
+        "reason": { "type": "string" },
+        "place": { "type": "string" },
+        "startsAt": { "type": "string", "format": "date-time" },
+        "timeZone": { "type": "string" },
+        "reminder": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["doctor", "startsAt", "timeZone", "reminder", "createdAt", "updatedAt"]
+    },
+    "Vital": {
+      "title": "Vital",
+      "description": "Health vital reading (blood pressure, blood sugar, weight, heart rate, blood oxygen)",
+      "type": "object",
+      "properties": {
+        "type": { "type": "string" },
+        "value": { "type": "number" },
+        "systolic": { "type": "integer" },
+        "diastolic": { "type": "integer" },
+        "pulse": { "type": "integer" },
+        "unit": { "type": "string" },
+        "measuredAt": { "type": "string", "format": "date-time" },
+        "source": { "type": "string" },
+        "sourceLabel": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["type", "unit", "measuredAt", "source", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only user profile document"
+    },
+    "/users/{uid}/medicines/{id}": {
+      "schema": { "$ref": "#/entities/Medicine" },
+      "description": "Owner-only medicine records"
+    },
+    "/users/{uid}/doses/{id}": {
+      "schema": { "$ref": "#/entities/Dose" },
+      "description": "Owner-only dose logs"
+    },
+    "/users/{uid}/appointments/{id}": {
+      "schema": { "$ref": "#/entities/Appointment" },
+      "description": "Owner-only check-up appointments"
+    },
+    "/users/{uid}/vitals/{id}": {
+      "schema": { "$ref": "#/entities/Vital" },
+      "description": "Owner-only vital readings"
+    }
+  }
+}

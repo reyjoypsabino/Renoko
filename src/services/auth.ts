@@ -21,7 +21,7 @@ import * as AppleAuthentication from 'expo-apple-authentication';
 import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 
-import { auth, firebaseProjectId } from './firebase';
+import { auth, firebaseExtra, firebaseProjectId } from './firebase';
 
 // Sign-in with Firebase Auth: a passwordless email link (no password or code to remember, WCAG 3.3.8)
 // or Google. Never log email addresses, tokens or links (they sign a person in).
@@ -127,7 +127,8 @@ export async function completeEmailLink(email: string, link: string): Promise<Au
 // ---------- Google ----------
 
 /** Web client id from the Firebase project (OAuth client type 3). Not a secret. */
-const googleWebClientId = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID;
+const googleWebClientId =
+  process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || firebaseExtra().googleWebClientId;
 
 let googleConfigured = false;
 

@@ -12,7 +12,7 @@
       "usesAppleSignIn": true,
       "googleServicesFile": "./firebase/config/GoogleService-Info.plist",
       "associatedDomains": [
-        "applinks:demo-renoko.firebaseapp.com"
+        "applinks:gen-lang-client-0694295836.firebaseapp.com"
       ]
     },
     "android": {
@@ -30,7 +30,7 @@
           "data": [
             {
               "scheme": "https",
-              "host": "demo-renoko.firebaseapp.com",
+              "host": "gen-lang-client-0694295836.firebaseapp.com",
               "pathPrefix": "/__/auth/links"
             }
           ],
@@ -109,6 +109,9 @@
       },
       "eas": {
         "projectId": "2320c782-873c-41ee-b4b7-10996fc09a06"
+      },
+      "firebase": {
+        "firestoreDatabaseId": "ai-studio-android-renoko-c31c69b6-58ab-47b1-b032-aa2231b94811"
       }
     },
     "owner": "reytechsolutions"

@@ -24,12 +24,13 @@ import {
 let env: RulesTestEnvironment;
 
 beforeAll(async () => {
+  const [host = '127.0.0.1', portStr = '8080'] = (process.env.FIRESTORE_EMULATOR_HOST ?? '').split(':');
   env = await initializeTestEnvironment({
     projectId: 'demo-renoko-rules',
     firestore: {
       rules: readFileSync(resolve(__dirname, '../firestore.rules'), 'utf8'),
-      host: '127.0.0.1',
-      port: 8080,
+      host: host || '127.0.0.1',
+      port: Number(portStr) || 8080,
     },
   });
 });

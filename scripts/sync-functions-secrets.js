@@ -19,7 +19,7 @@ const outPath = path.join(root, 'functions', '.secret.local');
 const configPath = path.join(root, 'functions', '.env.local');
 
 /** Plain settings read with process.env in the functions, not defineSecret. */
-const CONFIG_NAMES = ['GEMINI_MODEL', 'GEMINI_THINKING'];
+const CONFIG_NAMES = ['FIRESTORE_DATABASE_ID', 'GEMINI_MODEL', 'GEMINI_THINKING'];
 
 /** Minimal .env parser: KEY=value lines, # comments, optional surrounding quotes. */
 function parseEnv(text) {
