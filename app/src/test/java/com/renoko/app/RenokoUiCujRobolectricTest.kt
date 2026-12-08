@@ -18,7 +18,6 @@ import androidx.test.core.app.ApplicationProvider
 import com.google.firebase.Timestamp
 import com.renoko.app.data.AppLanguage
 import com.renoko.app.data.AppearanceMode
-import com.renoko.app.data.DailyHealthGuidance
 import com.renoko.app.data.DoseStatus
 import com.renoko.app.data.EmergencyInfo
 import com.renoko.app.data.HealthConnectAvailability
@@ -41,7 +40,6 @@ import com.renoko.app.ui.screens.VitalsScreen
 import com.renoko.app.ui.screens.WelcomeScreen
 import com.renoko.app.ui.theme.RenokoTheme
 import com.renoko.app.viewmodel.ChatMessage
-import com.renoko.app.viewmodel.DailyGuidanceState
 import com.renoko.app.viewmodel.RenokoUiState
 import com.renoko.app.viewmodel.SmartwatchSyncUiState
 import org.junit.Assert.assertEquals
@@ -173,7 +171,7 @@ class RenokoUiCujRobolectricTest {
     }
 
     @Test
-    fun `today screen displays daily guidance dose action and water logging`() {
+    fun `today screen displays dose action and water logging without health guide`() {
         var waterTapped = false
         var doseTaken: ScheduledDose? = null
 
@@ -187,15 +185,6 @@ class RenokoUiCujRobolectricTest {
                         uiState = sampleUiState(),
                         displayName = "Rey",
                         waterGlasses = 3,
-                        dailyGuidanceState = DailyGuidanceState.Ready(
-                            DailyHealthGuidance(
-                                headline = "Stay steady with morning meds",
-                                tip = "Take Amlodipine with breakfast and sip a glass of water.",
-                                actionLabel = "Log a glass",
-                                actionTarget = "water",
-                                askPrompt = "How can I stay hydrated safely today?"
-                            )
-                        ),
                         appearanceMode = AppearanceMode.LIGHT,
                         onSelectAppearance = {},
                         onOpenProfile = {},
@@ -204,31 +193,28 @@ class RenokoUiCujRobolectricTest {
                         onSnoozeDose = {},
                         onSkipDose = {},
                         onAddWater = { waterTapped = true },
-                        onRefreshGuidance = {},
-                        onEnableAiGuidance = {},
-                        onAskRenokoWithPrompt = {},
                         onNavigateToMeds = {},
                         onNavigateToCheckups = {},
                         onNavigateToVitals = {},
-                        onNavigateToAsk = {},
-                        onNavigateToHelp = {}
+                        onNavigateToAsk = {}
                     )
                 }
             }
         }
         composeRule.waitForIdle()
 
-        composeRule.onNode(hasScrollAction()).performScrollToNode(hasText("Stay steady with morning meds"))
-        composeRule.onNodeWithText("Stay steady with morning meds").assertIsDisplayed()
-        composeRule.onNodeWithTag("today_guidance_action_button").performClick()
-        composeRule.waitForIdle()
-        assertTrue(waterTapped)
+        composeRule.onNodeWithTag("today_health_guide_card").assertDoesNotExist()
 
         composeRule.onAllNodesWithText("Amlodipine 5 mg").onFirst().assertIsDisplayed()
         composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("next_dose_take_button"))
         composeRule.onNodeWithTag("next_dose_take_button").performClick()
         composeRule.waitForIdle()
         assertEquals("med_1", doseTaken?.medicineId)
+
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("quick_log_water_button"))
+        composeRule.onNodeWithTag("quick_log_water_button").performClick()
+        composeRule.waitForIdle()
+        assertTrue(waterTapped)
     }
 
     @Test

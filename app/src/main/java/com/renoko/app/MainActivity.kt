@@ -440,7 +440,6 @@ private fun AuthenticatedRenokoApp(
     val waterGlasses by viewModel.waterGlasses.collectAsStateWithLifecycle()
     val chatMessages by viewModel.chatMessages.collectAsStateWithLifecycle()
     val isAiBusy by viewModel.isAiBusy.collectAsStateWithLifecycle()
-    val dailyGuidance by viewModel.dailyGuidance.collectAsStateWithLifecycle()
     val smartwatchState by viewModel.smartwatchState.collectAsStateWithLifecycle()
     val actionError by viewModel.actionError.collectAsStateWithLifecycle()
 
@@ -678,7 +677,6 @@ private fun AuthenticatedRenokoApp(
                         uiState = uiState,
                         displayName = displayName,
                         waterGlasses = waterGlasses,
-                        dailyGuidanceState = dailyGuidance,
                         appearanceMode = appearanceMode,
                         onSelectAppearance = onChangeAppearance,
                         onOpenProfile = { showProfile = true },
@@ -687,9 +685,6 @@ private fun AuthenticatedRenokoApp(
                         onSnoozeDose = { viewModel.markDose(it, "open", snoozeMinutes = 10L) },
                         onSkipDose = { viewModel.markDose(it, "skipped") },
                         onAddWater = { viewModel.incrementWater() },
-                        onRefreshGuidance = { viewModel.refreshDailyGuidance() },
-                        onEnableAiGuidance = { viewModel.enableAiConsentAndLoadGuidance() },
-                        onAskRenokoWithPrompt = { prompt -> askRenokoFrom("Today", prompt) },
                         onNavigateToMeds = {
                             medsSegment = 0
                             activeTab = RenokoTab.MEDS
@@ -699,8 +694,7 @@ private fun AuthenticatedRenokoApp(
                             activeTab = RenokoTab.MEDS
                         },
                         onNavigateToVitals = { activeTab = RenokoTab.VITALS },
-                        onNavigateToAsk = { activeTab = RenokoTab.ASK },
-                        onNavigateToHelp = { activeTab = RenokoTab.HELP }
+                        onNavigateToAsk = { activeTab = RenokoTab.ASK }
                     )
 
                     RenokoTab.MEDS -> MedsScreen(

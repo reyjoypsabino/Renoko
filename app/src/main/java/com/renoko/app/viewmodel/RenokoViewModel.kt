@@ -135,9 +135,6 @@ class RenokoViewModel(
     fun setLanguage(newLanguage: AppLanguage) {
         if (_language.value == newLanguage) return
         _language.value = newLanguage
-        if (uiState.value.profile?.aiConsent == true && uiState.value.profile?.onboardedAt != null) {
-            refreshDailyGuidance()
-        }
     }
 
     private val profileFlow = repository.observeProfile()
@@ -189,14 +186,6 @@ class RenokoViewModel(
                 if (!smartwatchAutoSyncedOnce && state.profile.onboardedAt != null) {
                     smartwatchAutoSyncedOnce = true
                     refreshSmartwatchStatus(autoSyncIfConnected = true)
-                }
-                if (!state.profile.aiConsent) {
-                    guidanceJob?.cancel()
-                    guidanceLoadedOnce = false
-                    _dailyGuidance.value = DailyGuidanceState.ConsentRequired
-                } else if (state.profile.onboardedAt != null && !guidanceLoadedOnce) {
-                    guidanceLoadedOnce = true
-                    refreshDailyGuidance()
                 }
             }
         }
@@ -310,9 +299,6 @@ class RenokoViewModel(
                         lastSyncMessage = message,
                         syncError = null
                     )
-                }
-                if (importedCount > 0 && uiState.value.profile?.aiConsent == true && uiState.value.profile?.onboardedAt != null) {
-                    refreshDailyGuidance()
                 }
             }.onFailure { err ->
                 _smartwatchState.update {

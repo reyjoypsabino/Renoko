@@ -17,9 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -33,7 +31,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -62,7 +59,6 @@ import com.renoko.app.ui.components.SectionHeader
 import com.renoko.app.ui.components.WeekSummarySheet
 import com.renoko.app.ui.components.shareDoctorSummary
 import com.renoko.app.ui.theme.LocalRenokoColors
-import com.renoko.app.viewmodel.DailyGuidanceState
 import com.renoko.app.viewmodel.RenokoUiState
 import java.text.SimpleDateFormat
 import java.time.LocalDate
@@ -70,13 +66,12 @@ import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** Exact Figma Android "today / populated" (19:3) matching src/features/today/today-screen.tsx, enhanced with live AI Health Guide. */
+/** Exact Figma Android "today / populated" (19:3) matching src/features/today/today-screen.tsx. */
 @Composable
 fun TodayScreen(
     uiState: RenokoUiState,
     displayName: String,
     waterGlasses: Int,
-    dailyGuidanceState: DailyGuidanceState,
     appearanceMode: AppearanceMode,
     onSelectAppearance: (AppearanceMode) -> Unit,
     onOpenProfile: () -> Unit,
@@ -85,14 +80,10 @@ fun TodayScreen(
     onSnoozeDose: (ScheduledDose) -> Unit,
     onSkipDose: (ScheduledDose) -> Unit,
     onAddWater: () -> Unit,
-    onRefreshGuidance: () -> Unit,
-    onEnableAiGuidance: () -> Unit,
-    onAskRenokoWithPrompt: (String) -> Unit,
     onNavigateToMeds: () -> Unit,
     onNavigateToCheckups: () -> Unit,
     onNavigateToVitals: () -> Unit,
-    onNavigateToAsk: () -> Unit,
-    onNavigateToHelp: () -> Unit
+    onNavigateToAsk: () -> Unit
 ) {
     val context = LocalContext.current
     val ext = LocalRenokoColors.current
@@ -195,27 +186,6 @@ fun TodayScreen(
                     onSkip = { onSkipDose(nextDose) }
                 )
             }
-        }
-
-        item {
-            RenokoHealthGuideCard(
-                state = dailyGuidanceState,
-                onRefresh = onRefreshGuidance,
-                onEnableAi = onEnableAiGuidance,
-                onAction = { target, askPrompt ->
-                    when (target) {
-                        "meds" -> onNavigateToMeds()
-                        "scan" -> onOpenScanPrescription()
-                        "checkups" -> onNavigateToCheckups()
-                        "vitals" -> onNavigateToVitals()
-                        "water" -> onAddWater()
-                        "help" -> onNavigateToHelp()
-                        else -> onAskRenokoWithPrompt(askPrompt)
-                    }
-                },
-                onAskAbout = onAskRenokoWithPrompt,
-                onOpenAsk = onNavigateToAsk
-            )
         }
 
         item {
@@ -656,168 +626,6 @@ private fun ExpoQuickLogTile(
                 onClick = onAction,
                 modifier = Modifier.testTag(testTag)
             )
-        }
-    }
-}
-
-/** Live consent-gated AI health companion card on Today that guides the user across their routines & app features. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun RenokoHealthGuideCard(
-    state: DailyGuidanceState,
-    onRefresh: () -> Unit,
-    onEnableAi: () -> Unit,
-    onAction: (actionTarget: String, askPrompt: String) -> Unit,
-    onAskAbout: (prompt: String) -> Unit,
-    onOpenAsk: () -> Unit
-) {
-    val cs = MaterialTheme.colorScheme
-    RenokoCard(modifier = Modifier.testTag("today_health_guide_card")) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Image(
-                        painter = painterResource(R.drawable.mascot_avatar),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(28.dp)
-                            .clip(CircleShape)
-                    )
-                    Text(
-                        text = "Renoko health guide",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = cs.primary
-                    )
-                }
-                if (state is DailyGuidanceState.Ready || state is DailyGuidanceState.Error) {
-                    IconButton(
-                        onClick = onRefresh,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("today_guidance_refresh_button")
-                    ) {
-                        Icon(
-                            imageVector = RenokoIcons.Refresh,
-                            contentDescription = "Refresh health tip",
-                            tint = cs.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-            }
-
-            when (state) {
-                is DailyGuidanceState.ConsentRequired -> {
-                    Text(
-                        text = "Get gentle daily guidance",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = cs.onSurface
-                    )
-                    Text(
-                        text = "Turn on AI help to receive plain-language tips based on your saved medicines, vitals, and check-ups. Your name and email stay private.",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = cs.onSurfaceVariant
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        RenokoButton(
-                            label = "Turn on AI guidance",
-                            icon = RenokoIcons.Sparkle,
-                            variant = RenokoButtonStyle.OUTLINED,
-                            onClick = onEnableAi,
-                            modifier = Modifier.testTag("today_enable_ai_guidance_button")
-                        )
-                        RenokoButton(
-                            label = "Open Ask",
-                            variant = RenokoButtonStyle.TEXT,
-                            onClick = onOpenAsk,
-                            modifier = Modifier.testTag("today_guidance_open_ask_button")
-                        )
-                    }
-                }
-
-                is DailyGuidanceState.Loading -> {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.padding(vertical = 6.dp)
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            strokeWidth = 2.dp,
-                            color = cs.primary
-                        )
-                        Text(
-                            text = "Preparing your personalized health tip…",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = cs.onSurfaceVariant
-                        )
-                    }
-                }
-
-                is DailyGuidanceState.Ready -> {
-                    val guidance = state.guidance
-                    Text(
-                        text = guidance.headline,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = cs.onSurface
-                    )
-                    Text(
-                        text = guidance.tip,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = cs.onSurfaceVariant
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        RenokoButton(
-                            label = guidance.actionLabel,
-                            variant = RenokoButtonStyle.OUTLINED,
-                            onClick = { onAction(guidance.actionTarget, guidance.askPrompt) },
-                            modifier = Modifier.testTag("today_guidance_action_button")
-                        )
-                        if (guidance.actionTarget != "ask") {
-                            RenokoButton(
-                                label = "Ask Renoko about this",
-                                variant = RenokoButtonStyle.TEXT,
-                                onClick = { onAskAbout(guidance.askPrompt) },
-                                modifier = Modifier.testTag("today_guidance_ask_button")
-                            )
-                        }
-                    }
-                }
-
-                is DailyGuidanceState.Error -> {
-                    Text(
-                        text = state.message,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = cs.onSurfaceVariant
-                    )
-                    RenokoButton(
-                        label = "Try again",
-                        variant = RenokoButtonStyle.OUTLINED,
-                        onClick = onRefresh,
-                        modifier = Modifier.testTag("today_guidance_retry_button")
-                    )
-                }
-            }
         }
     }
 }
