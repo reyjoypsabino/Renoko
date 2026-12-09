@@ -41,6 +41,7 @@ import com.renoko.app.ui.components.buildClinicsMapsIntents
 import com.renoko.app.ui.screens.AskScreen
 import com.renoko.app.ui.screens.HelpScreen
 import com.renoko.app.ui.screens.MedsScreen
+import com.renoko.app.ui.screens.NotificationsScreen
 import com.renoko.app.ui.screens.ProfileScreen
 import com.renoko.app.ui.screens.RenokoPlusScreen
 import com.renoko.app.ui.screens.TodayScreen
@@ -596,5 +597,32 @@ class RenokoUiCujRobolectricTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText("Subscribing is not available yet").assertIsDisplayed()
+    }
+
+    @Test
+    fun `notifications screen renders status lock screen privacy and medicines shortcut`() {
+        var openedMedicines = false
+        composeRule.setContent {
+            CompositionLocalProvider(
+                LocalAppLanguage provides AppLanguage.EN,
+                LocalAppStrings provides stringsFor(AppLanguage.EN)
+            ) {
+                RenokoTheme(appearanceMode = AppearanceMode.LIGHT) {
+                    NotificationsScreen(
+                        onBack = {},
+                        onOpenMedicines = { openedMedicines = true },
+                        onSyncRemindersNow = { 3 }
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("notifications_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("notifications_status_card").assertIsDisplayed()
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("notifications_medicines_row"))
+        composeRule.onNodeWithTag("notifications_medicines_row").performClick()
+        composeRule.waitForIdle()
+        assert(openedMedicines)
     }
 }

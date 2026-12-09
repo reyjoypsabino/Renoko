@@ -583,4 +583,11 @@ class LocalPrefsStore(context: Context) {
             prefs.edit().putString("custom_update_repo", clean).apply()
         }
     }
+
+    fun hasRequestedNotificationPermission(): Boolean =
+        prefs.getBoolean("requested_notification_permission", false)
+
+    fun markNotificationPermissionRequested() {
+        prefs.edit().putBoolean("requested_notification_permission", true).apply()
+    }
 }

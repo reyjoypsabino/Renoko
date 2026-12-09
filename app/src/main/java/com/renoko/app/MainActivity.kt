@@ -1,10 +1,14 @@
 package com.renoko.app
 
+import android.Manifest
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -69,11 +73,16 @@ import com.renoko.app.firebase.attemptAutoSignIn
 import com.renoko.app.firebase.configureAppCheck
 import com.renoko.app.firebase.isEmailSignInLink
 import com.renoko.app.firebase.signOutFromGoogle
+import com.renoko.app.notifications.DEST_CHECKUPS
+import com.renoko.app.notifications.DEST_TODAY
+import com.renoko.app.notifications.EXTRA_OPEN_DESTINATION
+import com.renoko.app.notifications.RenokoReminderScheduler
 import com.renoko.app.ui.components.RenokoIcons
 import com.renoko.app.ui.screens.AnimatedSplashOverlay
 import com.renoko.app.ui.screens.AskScreen
 import com.renoko.app.ui.screens.HelpScreen
 import com.renoko.app.ui.screens.MedsScreen
+import com.renoko.app.ui.screens.NotificationsScreen
 import com.renoko.app.ui.screens.OnboardingConsentScreen
 import com.renoko.app.ui.screens.OnboardingDetailsScreen
 import com.renoko.app.ui.screens.OnboardingDoneScreen
@@ -129,6 +138,7 @@ private enum class OnboardingStep {
 
 class MainActivity : ComponentActivity() {
     private var incomingEmailLink by mutableStateOf<String?>(null)
+    private var pendingNotificationDestination by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -136,12 +146,16 @@ class MainActivity : ComponentActivity() {
 
         // MUST run before any Firebase AI Logic / Firestore call.
         configureAppCheck(this, intent)
+        RenokoReminderScheduler.ensureNotificationChannel(this)
         captureEmailLink(intent)
+        captureNotificationDestination(intent)
 
         setContent {
             RenokoAppRoot(
                 incomingEmailLink = incomingEmailLink,
-                onConsumeEmailLink = { incomingEmailLink = null }
+                onConsumeEmailLink = { incomingEmailLink = null },
+                pendingNotificationDestination = pendingNotificationDestination,
+                onConsumeNotificationDestination = { pendingNotificationDestination = null }
             )
         }
     }
@@ -150,6 +164,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         captureEmailLink(intent)
+        captureNotificationDestination(intent)
     }
 
     private fun captureEmailLink(intent: Intent?) {
@@ -158,12 +173,21 @@ class MainActivity : ComponentActivity() {
             incomingEmailLink = url
         }
     }
+
+    private fun captureNotificationDestination(intent: Intent?) {
+        val dest = intent?.getStringExtra(EXTRA_OPEN_DESTINATION)
+        if (!dest.isNullOrBlank()) {
+            pendingNotificationDestination = dest
+        }
+    }
 }
 
 @Composable
 private fun RenokoAppRoot(
     incomingEmailLink: String? = null,
-    onConsumeEmailLink: () -> Unit = {}
+    onConsumeEmailLink: () -> Unit = {},
+    pendingNotificationDestination: String? = null,
+    onConsumeNotificationDestination: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val prefs = remember { LocalPrefsStore(context) }
@@ -333,6 +357,8 @@ private fun RenokoAppRoot(
                             localRegion = localRegion,
                             customEmergencyNumber = customEmergencyNumber,
                             justSignedIn = justSignedIn,
+                            pendingNotificationDestination = pendingNotificationDestination,
+                            onConsumeNotificationDestination = onConsumeNotificationDestination,
                             onClearJustSignedIn = { justSignedIn = false },
                             onReadyChanged = { authenticatedReady = it },
                             onChangeAppearance = { mode ->
@@ -355,6 +381,7 @@ private fun RenokoAppRoot(
                                 customEmergencyNumber = prefs.getCustomEmergencyNumber(code)
                             },
                             onSignOut = {
+                                RenokoReminderScheduler.cancelAllReminders(context)
                                 signOutFromGoogle(
                                     credentialManager = credentialManager,
                                     scope = scope,
@@ -392,6 +419,8 @@ private fun AuthenticatedRenokoApp(
     localRegion: String,
     customEmergencyNumber: String?,
     justSignedIn: Boolean,
+    pendingNotificationDestination: String? = null,
+    onConsumeNotificationDestination: () -> Unit = {},
     onClearJustSignedIn: () -> Unit,
     onReadyChanged: (Boolean) -> Unit,
     onChangeAppearance: (AppearanceMode) -> Unit,
@@ -456,6 +485,7 @@ private fun AuthenticatedRenokoApp(
     var medsSegment by rememberSaveable { mutableIntStateOf(0) }
     var showProfile by rememberSaveable { mutableStateOf(false) }
     var showRenokoPlus by rememberSaveable { mutableStateOf(false) }
+    var showNotifications by rememberSaveable { mutableStateOf(false) }
     var showScanPrescription by rememberSaveable { mutableStateOf(false) }
     var onboardingStep by rememberSaveable { mutableStateOf(OnboardingStep.CONSENT) }
     var replayOnboarding by rememberSaveable { mutableStateOf(false) }
@@ -463,6 +493,78 @@ private fun AuthenticatedRenokoApp(
     val snackbarHostState = remember { SnackbarHostState() }
 
     val showingOnboarding = uiState.profile?.onboardedAt == null || replayOnboarding
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            RenokoReminderScheduler.syncReminders(
+                context = context,
+                medicines = uiState.medicines,
+                doseRecords = uiState.doseRecords,
+                appointments = uiState.appointments
+            )
+        }
+    }
+
+    // Automatically keep Android AlarmManager reminders synced whenever medicines, snoozes, or check-ups change.
+    LaunchedEffect(uiState.medicines, uiState.doseRecords, uiState.appointments, uiState.isLoading) {
+        if (!uiState.isLoading) {
+            RenokoReminderScheduler.syncReminders(
+                context = context,
+                medicines = uiState.medicines,
+                doseRecords = uiState.doseRecords,
+                appointments = uiState.appointments
+            )
+        }
+    }
+
+    // On Android 13+, request POST_NOTIFICATIONS once when an onboarded user has active reminders.
+    LaunchedEffect(
+        showingOnboarding,
+        justSignedIn,
+        uiState.isLoading,
+        uiState.medicines,
+        uiState.appointments
+    ) {
+        if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !uiState.isLoading &&
+            !showingOnboarding &&
+            !justSignedIn &&
+            !prefs.hasRequestedNotificationPermission() &&
+            !RenokoReminderScheduler.hasNotificationPermission(context)
+        ) {
+            val hasActiveReminders = uiState.medicines.any { it.remindersOn } ||
+                uiState.appointments.any { it.reminder != "none" }
+            if (hasActiveReminders) {
+                prefs.markNotificationPermissionRequested()
+                RenokoReminderScheduler.ensureNotificationChannel(context)
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
+    // Route directly to the relevant tab when opened from a background reminder notification.
+    LaunchedEffect(pendingNotificationDestination, isReady, showingOnboarding) {
+        val dest = pendingNotificationDestination
+        if (!dest.isNullOrBlank() && isReady && !showingOnboarding) {
+            showProfile = false
+            showRenokoPlus = false
+            showNotifications = false
+            showScanPrescription = false
+            when (dest) {
+                DEST_CHECKUPS -> {
+                    medsSegment = 1
+                    activeTab = RenokoTab.MEDS
+                }
+                DEST_TODAY -> {
+                    activeTab = RenokoTab.TODAY
+                }
+            }
+            onConsumeNotificationDestination()
+        }
+    }
 
     LaunchedEffect(actionError, showingOnboarding) {
         val err = actionError
@@ -587,7 +689,7 @@ private fun AuthenticatedRenokoApp(
         contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
-            if (!showProfile && !showRenokoPlus && !imeVisible) {
+            if (!showProfile && !showRenokoPlus && !showNotifications && !imeVisible) {
                 Column {
                     HorizontalDivider(color = ext.divider)
                     NavigationBar(
@@ -635,7 +737,25 @@ private fun AuthenticatedRenokoApp(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            if (showRenokoPlus) {
+            if (showNotifications) {
+                NotificationsScreen(
+                    onBack = { showNotifications = false },
+                    onOpenMedicines = {
+                        showNotifications = false
+                        showProfile = false
+                        medsSegment = 0
+                        activeTab = RenokoTab.MEDS
+                    },
+                    onSyncRemindersNow = {
+                        RenokoReminderScheduler.syncReminders(
+                            context = context,
+                            medicines = uiState.medicines,
+                            doseRecords = uiState.doseRecords,
+                            appointments = uiState.appointments
+                        )
+                    }
+                )
+            } else if (showRenokoPlus) {
                 RenokoPlusScreen(
                     onBack = { showRenokoPlus = false }
                 )
@@ -665,6 +785,7 @@ private fun AuthenticatedRenokoApp(
                         replayOnboarding = true
                     },
                     onOpenRenokoPlus = { showRenokoPlus = true },
+                    onOpenNotifications = { showNotifications = true },
                     onSaveProfile = { firstName, region, customNum, birthDate, updateBirthDate, sex, updateSex, aiConsent, emergencyInfo ->
                         onUpdateLocalRegion(region, customNum)
                         viewModel.updateProfile(

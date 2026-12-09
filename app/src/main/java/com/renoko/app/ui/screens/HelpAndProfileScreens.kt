@@ -63,6 +63,7 @@ import com.renoko.app.data.EmergencyDirectory
 import com.renoko.app.data.EmergencyInfo
 import com.renoko.app.data.LocalAppStrings
 import com.renoko.app.data.ProfileDetailsHelper
+import com.renoko.app.notifications.RenokoReminderScheduler
 import com.renoko.app.ui.components.AppUpdateSheet
 import com.renoko.app.ui.components.AppearancePickerDialog
 import com.renoko.app.ui.components.BirthdayAgeAndSexFields
@@ -445,6 +446,7 @@ fun ProfileScreen(
     onChangeLanguage: (AppLanguage) -> Unit = {},
     onReplayOnboarding: () -> Unit = {},
     onOpenRenokoPlus: () -> Unit = {},
+    onOpenNotifications: () -> Unit = {},
     onSaveProfile: (
         firstName: String,
         region: String,
@@ -644,16 +646,19 @@ fun ProfileScreen(
         item { SectionHeader("Alerts") }
 
         item {
+            val remindersEnabled = RenokoReminderScheduler.hasNotificationPermission(context)
             RenokoCard {
                 RenokoListRow(
                     icon = RenokoIcons.Bell,
                     title = "Notifications",
-                    subtitle = "Reminders, lock screen, snooze",
+                    subtitle = if (remindersEnabled) {
+                        "On · Reminders, lock screen, snooze"
+                    } else {
+                        "Off · Tap to turn on reminders"
+                    },
                     showDivider = false,
-                    onClick = {
-                        infoSheetTitleAndBody = "Notifications" to
-                            "Medicine reminders use generic lock-screen text to keep your health details private. You can toggle reminders individually on each medicine in Meds."
-                    }
+                    onClick = onOpenNotifications,
+                    modifier = Modifier.testTag("profile_notifications_row")
                 )
             }
         }

@@ -1,7 +1,9 @@
 package com.renoko.app
 
+import com.google.firebase.Timestamp
 import com.renoko.app.data.AppLanguage
 import com.renoko.app.data.AppUpdateChecker
+import com.renoko.app.data.AppointmentRecord
 import com.renoko.app.data.BpTarget
 import com.renoko.app.data.DoseRecord
 import com.renoko.app.data.DoseScheduler
@@ -16,6 +18,9 @@ import com.renoko.app.data.ProfileDetailsHelper
 import com.renoko.app.data.RedFlagChecker
 import com.renoko.app.data.VitalRecord
 import com.renoko.app.data.stringsFor
+import com.renoko.app.notifications.KIND_CHECKUP
+import com.renoko.app.notifications.KIND_MEDICINE
+import com.renoko.app.notifications.RenokoReminderScheduler
 import com.renoko.app.ui.components.smartwatchSummarySubtitle
 import com.renoko.app.ui.screens.RenokoPlusCatalog
 import com.renoko.app.viewmodel.ChatMessage
@@ -269,5 +274,57 @@ class RenokoCoreLogicTest {
         assertEquals("Best value", yearly.tag)
         assertEquals("₱199 per month", monthly.title)
         assertEquals(6, RenokoPlusCatalog.comparison.size)
+    }
+
+    @Test
+    fun `reminder scheduler plans active medicines snoozes and checkup lead times`() {
+        val zone = java.time.ZoneId.of("UTC")
+        val now = LocalDate.of(2026, 12, 9).atTime(9, 0).atZone(zone).toInstant().toEpochMilli()
+        val snoozedUntil = LocalDate.of(2026, 12, 9).atTime(9, 15).atZone(zone).toInstant()
+        val checkupTomorrow = LocalDate.of(2026, 12, 10).atTime(14, 0).atZone(zone).toInstant()
+
+        val meds = listOf(
+            MedicineRecord(id = "m1", name = "Losartan", times = listOf("08:00", "20:00"), remindersOn = true),
+            MedicineRecord(id = "m2", name = "Vitamin D", times = listOf("12:00"), remindersOn = false)
+        )
+        val doses = listOf(
+            DoseRecord(
+                id = "m1_2026-12-09_08:00",
+                medicineId = "m1",
+                date = "2026-12-09",
+                time = "08:00",
+                state = "open",
+                snoozedUntil = Timestamp(java.util.Date.from(snoozedUntil))
+            )
+        )
+        val appts = listOf(
+            AppointmentRecord(
+                id = "a1",
+                doctor = "Dr. Santos",
+                startsAt = Timestamp(java.util.Date.from(checkupTomorrow)),
+                reminder = "1d"
+            ),
+            AppointmentRecord(
+                id = "a2",
+                doctor = "Dr. Cruz",
+                startsAt = Timestamp(java.util.Date.from(checkupTomorrow)),
+                reminder = "none"
+            )
+        )
+
+        val planned = RenokoReminderScheduler.buildUpcomingReminders(
+            medicines = meds,
+            doseRecords = doses,
+            appointments = appts,
+            nowMillis = now,
+            zoneId = zone
+        )
+
+        // m1 snoozed 08:00 today (09:15), m1 20:00 today, m1 08:00 & 20:00 tomorrow, and a1 1d before (14:00 today)
+        assertEquals(5, planned.size)
+        assertEquals(snoozedUntil.toEpochMilli(), planned.first().triggerAtMillis)
+        assertEquals(KIND_MEDICINE, planned.first().kind)
+        assertTrue(planned.any { it.kind == KIND_CHECKUP && it.id.startsWith("appt_a1") })
+        assertFalse(planned.any { it.id.contains("m2") || it.id.contains("a2") })
     }
 }
