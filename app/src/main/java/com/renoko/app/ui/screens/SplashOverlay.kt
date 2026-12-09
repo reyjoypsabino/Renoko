@@ -95,8 +95,11 @@ fun AnimatedSplashOverlay(
     val brandIn = remember { Animatable(0f) }
     val taglineIn = remember { Animatable(0f) }
     val tileIns = remember { List(5) { Animatable(0f) } }
+    val idleActive = remember { androidx.compose.runtime.mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
+        androidx.compose.runtime.withFrameNanos { }
+        idleActive.value = true
         launch { glowIn.animateTo(1f, tween(600, easing = FastOutSlowInEasing)) }
         launch {
             delay(150)
@@ -120,39 +123,54 @@ fun AnimatedSplashOverlay(
 
     LaunchedEffect(visible) {
         if (!visible) {
+            idleActive.value = false
             exitAlpha.animateTo(0f, tween(450, easing = FastOutSlowInEasing))
             onHidden()
         }
     }
 
-    val infinite = rememberInfiniteTransition(label = "splash_idle")
-    val bob = infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1400, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "mascot_bob"
-    )
-    val drift = infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "tile_drift"
-    )
-    val heartPulse = infinite.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.12f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(700, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "heart_beat"
-    )
+    val bob = if (idleActive.value) {
+        val infinite = rememberInfiniteTransition(label = "splash_idle")
+        infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1400, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "mascot_bob"
+        )
+    } else {
+        remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    }
+    val drift = if (idleActive.value) {
+        val infinite = rememberInfiniteTransition(label = "splash_drift")
+        infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(2200, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "tile_drift"
+        )
+    } else {
+        remember { androidx.compose.runtime.mutableFloatStateOf(0.5f) }
+    }
+    val heartPulse = if (idleActive.value) {
+        val infinite = rememberInfiniteTransition(label = "splash_heart")
+        infinite.animateFloat(
+            initialValue = 1f,
+            targetValue = 1.12f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(700, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "heart_beat"
+        )
+    } else {
+        remember { androidx.compose.runtime.mutableFloatStateOf(1f) }
+    }
 
     val bgBrush = remember(cs.background, cs.primaryContainer) {
         Brush.verticalGradient(

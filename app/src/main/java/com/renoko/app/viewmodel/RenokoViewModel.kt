@@ -215,7 +215,10 @@ class RenokoViewModel(
                 }
             }
         }
-        checkForUpdates(manual = false)
+        viewModelScope.launch {
+            kotlinx.coroutines.delay(2_000L)
+            checkForUpdates(manual = false)
+        }
     }
 
     fun checkForUpdates(manual: Boolean = false) {
