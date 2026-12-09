@@ -137,67 +137,73 @@ fun AskScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 64.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = "Renoko",
                     style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onBackground
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f)
                 )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    LanguageChipButton(
-                        language = selectedLanguage,
-                        onClick = { showLanguagePicker = true },
-                        modifier = Modifier.testTag("ask_language_button")
-                    )
-                    if (messages.isNotEmpty()) {
-                        Surface(
-                            onClick = {
-                                if (!isBusy) {
-                                    voice.stopListening()
-                                    voice.stopSpeaking()
-                                    onClearChat()
-                                }
-                            },
-                            enabled = !isBusy,
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                            modifier = Modifier
-                                .defaultMinSize(minHeight = 40.dp)
-                                .testTag("ask_new_chat_button")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = RenokoIcons.Refresh,
-                                    contentDescription = strings.newChat,
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = strings.newChat,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
+                LanguageChipButton(
+                    language = selectedLanguage,
+                    onClick = { showLanguagePicker = true },
+                    modifier = Modifier.testTag("ask_language_button")
+                )
+                RenokoEmergencyPill(emergencyNumber = emergencyNumber)
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = strings.askDisclaimer,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+                if (messages.isNotEmpty()) {
+                    Surface(
+                        onClick = {
+                            if (!isBusy) {
+                                voice.stopListening()
+                                voice.stopSpeaking()
+                                onClearChat()
                             }
+                        },
+                        enabled = !isBusy,
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 40.dp)
+                            .testTag("ask_new_chat_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = RenokoIcons.Refresh,
+                                contentDescription = strings.newChat,
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = strings.newChat,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                     }
-                    RenokoEmergencyPill(emergencyNumber = emergencyNumber)
                 }
             }
-            Text(
-                text = strings.askDisclaimer,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
 
         // Conversation feed

@@ -128,6 +128,15 @@ data class AppointmentRecord(
 
 @Keep
 @IgnoreExtraProperties
+data class WaterLogRecord(
+    @DocumentId val id: String = "",
+    val date: String = "",
+    val glasses: Int = 0,
+    val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
 data class VitalRecord(
     @DocumentId val id: String = "",
     val type: String = "",
@@ -549,5 +558,29 @@ class LocalPrefsStore(context: Context) {
 
     fun setLanguage(language: AppLanguage) {
         prefs.edit().putString("app_language", language.code).apply()
+    }
+
+    fun getDismissedUpdateTag(): String? =
+        prefs.getString("dismissed_update_tag", null)?.takeIf { it.isNotBlank() }
+
+    fun setDismissedUpdateTag(tag: String?) {
+        val clean = tag?.trim()?.takeIf { it.isNotBlank() }
+        if (clean == null) {
+            prefs.edit().remove("dismissed_update_tag").apply()
+        } else {
+            prefs.edit().putString("dismissed_update_tag", clean).apply()
+        }
+    }
+
+    fun getCustomUpdateRepo(): String? =
+        prefs.getString("custom_update_repo", null)?.takeIf { it.isNotBlank() }
+
+    fun setCustomUpdateRepo(repo: String?) {
+        val clean = AppUpdateChecker.normalizeRepoSlug(repo)
+        if (clean == null) {
+            prefs.edit().remove("custom_update_repo").apply()
+        } else {
+            prefs.edit().putString("custom_update_repo", clean).apply()
+        }
     }
 }

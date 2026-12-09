@@ -1,6 +1,9 @@
 package com.renoko.app.ui.screens
 
+import android.Manifest
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -41,6 +44,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,12 +54,16 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.renoko.app.BuildConfig
 import com.renoko.app.data.AppLanguage
+import com.renoko.app.data.AppUpdateChecker
+import com.renoko.app.data.AppUpdateUiState
 import com.renoko.app.data.AppearanceMode
 import com.renoko.app.data.EmergencyDirectory
 import com.renoko.app.data.EmergencyInfo
 import com.renoko.app.data.LocalAppStrings
 import com.renoko.app.data.ProfileDetailsHelper
+import com.renoko.app.ui.components.AppUpdateSheet
 import com.renoko.app.ui.components.AppearancePickerDialog
 import com.renoko.app.ui.components.BirthdayAgeAndSexFields
 import com.renoko.app.ui.components.ConnectedDevicesSheet
@@ -73,11 +81,15 @@ import com.renoko.app.ui.components.RenokoListRow
 import com.renoko.app.ui.components.RenokoTag
 import com.renoko.app.ui.components.RenokoTextField
 import com.renoko.app.ui.components.SectionHeader
+import com.renoko.app.ui.components.appUpdateSummarySubtitle
+import com.renoko.app.ui.components.hasClinicLocationPermission
 import com.renoko.app.ui.components.openClinicsInMaps
+import com.renoko.app.ui.components.resolveCurrentDeviceLocation
 import com.renoko.app.ui.components.smartwatchSummarySubtitle
 import com.renoko.app.ui.theme.LocalRenokoColors
 import com.renoko.app.viewmodel.RenokoUiState
 import com.renoko.app.viewmodel.SmartwatchSyncUiState
+import kotlinx.coroutines.launch
 
 private data class FirstAidGuide(
     val id: String,
@@ -163,7 +175,33 @@ fun HelpScreen(
 ) {
     val context = LocalContext.current
     val ext = LocalRenokoColors.current
+    val scope = rememberCoroutineScope()
     var expandedGuideId by remember { mutableStateOf<String?>(null) }
+    var isLocatingClinics by remember { mutableStateOf(false) }
+
+    fun launchClinicsWithLocation() {
+        if (isLocatingClinics) return
+        isLocatingClinics = true
+        scope.launch {
+            try {
+                val loc = resolveCurrentDeviceLocation(context)
+                openClinicsInMaps(
+                    context = context,
+                    latitude = loc?.latitude,
+                    longitude = loc?.longitude,
+                    regionName = regionName
+                )
+            } finally {
+                isLocatingClinics = false
+            }
+        }
+    }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        launchClinicsWithLocation()
+    }
 
     if (showBackButton) {
         BackHandler(onBack = onBack)
@@ -300,8 +338,18 @@ fun HelpScreen(
             RenokoListRow(
                 icon = RenokoIcons.Clinic,
                 title = "Clinics near me",
-                subtitle = "Opens Google Maps. Needs internet",
-                onClick = { openClinicsInMaps(context) },
+                subtitle = if (isLocatingClinics) {
+                    "Finding your location…"
+                } else {
+                    "Uses your location in Google Maps"
+                },
+                onClick = {
+                    if (hasClinicLocationPermission(context)) {
+                        launchClinicsWithLocation()
+                    } else {
+                        locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                    }
+                },
                 modifier = Modifier.testTag("clinics_near_me_card")
             )
         }
@@ -387,6 +435,10 @@ fun ProfileScreen(
     onRefreshSmartwatchStatus: () -> Unit = {},
     onSmartwatchPermissionsResult: (Set<String>) -> Unit = {},
     onSyncSmartwatchVitals: () -> Unit = {},
+    updateState: AppUpdateUiState = AppUpdateUiState.Idle,
+    configuredUpdateRepo: String = "",
+    onCheckForUpdates: () -> Unit = {},
+    onSaveCustomUpdateRepo: (String) -> Boolean = { false },
     getCustomNumberForRegion: (String) -> String? = { null },
     onBack: () -> Unit,
     onChangeAppearance: (AppearanceMode) -> Unit,
@@ -407,6 +459,7 @@ fun ProfileScreen(
 ) {
     BackHandler(onBack = onBack)
 
+    val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val ext = LocalRenokoColors.current
     val strings = LocalAppStrings.current
@@ -427,6 +480,7 @@ fun ProfileScreen(
     var showEditDetails by remember { mutableStateOf(false) }
     var showEditEmergency by remember { mutableStateOf(false) }
     var showConnectedDevices by remember { mutableStateOf(false) }
+    var showAppUpdates by remember { mutableStateOf(false) }
     var showAppearance by remember { mutableStateOf(false) }
     var showLanguagePicker by remember { mutableStateOf(false) }
     var showConfirmSignOut by remember { mutableStateOf(false) }
@@ -739,13 +793,20 @@ fun ProfileScreen(
                     modifier = Modifier.testTag("profile_replay_onboarding_row")
                 )
                 RenokoListRow(
+                    icon = RenokoIcons.Download,
+                    title = "App updates",
+                    subtitle = appUpdateSummarySubtitle(updateState),
+                    onClick = { showAppUpdates = true },
+                    modifier = Modifier.testTag("profile_app_updates_row")
+                )
+                RenokoListRow(
                     icon = RenokoIcons.Info,
                     title = "About Renoko",
-                    subtitle = "Version 1.0.0",
+                    subtitle = "Version ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})",
                     showDivider = false,
                     onClick = {
                         infoSheetTitleAndBody = "About Renoko" to
-                            "Renoko v1.0.0 — your calm health companion for medicine reminders, vitals tracking, offline first-aid, and safe AI health guidance."
+                            "Renoko v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE}) — your calm health companion for medicine reminders, vitals tracking, offline first-aid, and safe AI health guidance."
                     }
                 )
             }
@@ -764,6 +825,18 @@ fun ProfileScreen(
         }
 
         item { Spacer(Modifier.height(24.dp)) }
+    }
+
+    if (showAppUpdates) {
+        AppUpdateSheet(
+            state = updateState,
+            configuredRepo = configuredUpdateRepo,
+            onCheckNow = onCheckForUpdates,
+            onDownload = { url -> AppUpdateChecker.openUpdateUrl(context, url) },
+            onOpenReleasePage = { url -> AppUpdateChecker.openUpdateUrl(context, url) },
+            onSaveCustomRepo = onSaveCustomUpdateRepo,
+            onDismiss = { showAppUpdates = false }
+        )
     }
 
     if (showConnectedDevices) {

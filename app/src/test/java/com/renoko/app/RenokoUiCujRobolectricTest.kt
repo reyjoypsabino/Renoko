@@ -2,7 +2,11 @@ package com.renoko.app
 
 import android.content.Context
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -17,6 +21,8 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
 import com.google.firebase.Timestamp
 import com.renoko.app.data.AppLanguage
+import com.renoko.app.data.AppReleaseInfo
+import com.renoko.app.data.AppUpdateUiState
 import com.renoko.app.data.AppearanceMode
 import com.renoko.app.data.DoseStatus
 import com.renoko.app.data.EmergencyInfo
@@ -31,6 +37,7 @@ import com.renoko.app.data.ScheduledDose
 import com.renoko.app.data.UserProfile
 import com.renoko.app.data.VitalRecord
 import com.renoko.app.data.stringsFor
+import com.renoko.app.ui.components.buildClinicsMapsIntents
 import com.renoko.app.ui.screens.AskScreen
 import com.renoko.app.ui.screens.HelpScreen
 import com.renoko.app.ui.screens.MedsScreen
@@ -212,9 +219,35 @@ class RenokoUiCujRobolectricTest {
         assertEquals("med_1", doseTaken?.medicineId)
 
         composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("quick_log_water_button"))
+        composeRule.onNodeWithText("Saved · 5 left for goal").assertIsDisplayed()
+        composeRule.onNodeWithText("Not saved yet").assertDoesNotExist()
         composeRule.onNodeWithTag("quick_log_water_button").performClick()
         composeRule.waitForIdle()
         assertTrue(waterTapped)
+    }
+
+    @Test
+    fun `clinics maps intents lock onto device coordinates when available`() {
+        val withCoords = buildClinicsMapsIntents(
+            latitude = 14.5995,
+            longitude = 120.9842,
+            regionName = "Philippines"
+        )
+        assertEquals("com.google.android.apps.maps", withCoords[0].`package`)
+        assertEquals("geo:14.59950,120.98420?z=15&q=clinics", withCoords[0].data.toString())
+        assertEquals(
+            "https://www.google.com/maps/search/clinics/@14.59950,120.98420,15z",
+            withCoords[2].data.toString()
+        )
+
+        val fallback = buildClinicsMapsIntents(
+            latitude = null,
+            longitude = null,
+            regionName = "Philippines"
+        )
+        assertEquals("com.google.android.apps.maps", fallback[0].`package`)
+        assertEquals("geo:0,0?q=clinics%20near%20me", fallback[0].data.toString())
+        assertTrue(fallback[2].data.toString().contains("Philippines"))
     }
 
     @Test
@@ -300,7 +333,9 @@ class RenokoUiCujRobolectricTest {
     }
 
     @Test
-    fun `ask screen renders chat messages emergency card and language button`() {
+    fun `ask screen keeps emergency pill unchanged when conversation starts`() {
+        var chatMessages by mutableStateOf<List<ChatMessage>>(emptyList())
+
         composeRule.setContent {
             CompositionLocalProvider(
                 LocalAppLanguage provides AppLanguage.EN,
@@ -310,11 +345,7 @@ class RenokoUiCujRobolectricTest {
                     AskScreen(
                         uiState = sampleUiState(),
                         waterGlasses = 3,
-                        messages = listOf(
-                            ChatMessage.User("u1", "What is Amlodipine for?"),
-                            ChatMessage.Assistant("a1", "Amlodipine is commonly used to help relax blood vessels and lower blood pressure."),
-                            ChatMessage.Emergency("e1", crisis = false)
-                        ),
+                        messages = chatMessages,
                         isBusy = false,
                         emergencyNumber = "911",
                         regionName = "Philippines",
@@ -335,6 +366,20 @@ class RenokoUiCujRobolectricTest {
         }
         composeRule.waitForIdle()
 
+        val initialBounds = composeRule.onNodeWithTag("emergency_pill_button").getUnclippedBoundsInRoot()
+
+        composeRule.runOnIdle {
+            chatMessages = listOf(
+                ChatMessage.User("u1", "What is Amlodipine for?"),
+                ChatMessage.Assistant("a1", "Amlodipine is commonly used to help relax blood vessels and lower blood pressure."),
+                ChatMessage.Emergency("e1", crisis = false)
+            )
+        }
+        composeRule.waitForIdle()
+
+        val afterStartBounds = composeRule.onNodeWithTag("emergency_pill_button").getUnclippedBoundsInRoot()
+        assertEquals(initialBounds, afterStartBounds)
+        composeRule.onNodeWithTag("ask_new_chat_button").assertIsDisplayed()
         composeRule.onNodeWithTag("ask_language_button").assertIsDisplayed()
         composeRule.onNode(hasScrollAction()).performScrollToNode(hasText("What is Amlodipine for?"))
         composeRule.onNodeWithText("What is Amlodipine for?").assertIsDisplayed()
@@ -408,5 +453,111 @@ class RenokoUiCujRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Smartwatches & devices").assertIsDisplayed()
         composeRule.onNodeWithTag("connect_smartwatch_button").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `today banner and profile sheet surface available GitHub release updates`() {
+        val sampleRelease = AppReleaseInfo(
+            tagName = "v1.0.15",
+            versionName = "1.0.15",
+            title = "Renoko v1.0.15",
+            releaseNotes = "Saved water intake and improved nearby clinic locator.",
+            apkDownloadUrl = "https://github.com/rey/renoko/releases/download/v1.0.15/renoko-v1.0.15.apk",
+            releasePageUrl = "https://github.com/rey/renoko/releases/tag/v1.0.15"
+        )
+        var updateState by mutableStateOf<AppUpdateUiState>(
+            AppUpdateUiState.UpdateAvailable(
+                installedVersion = "1.0.0",
+                release = sampleRelease,
+                isDismissedForBanner = false
+            )
+        )
+
+        composeRule.setContent {
+            CompositionLocalProvider(
+                LocalAppLanguage provides AppLanguage.EN,
+                LocalAppStrings provides stringsFor(AppLanguage.EN)
+            ) {
+                RenokoTheme(appearanceMode = AppearanceMode.LIGHT) {
+                    TodayScreen(
+                        uiState = sampleUiState(),
+                        displayName = "Rey",
+                        waterGlasses = 2,
+                        appearanceMode = AppearanceMode.LIGHT,
+                        onSelectAppearance = {},
+                        onOpenProfile = {},
+                        onOpenScanPrescription = {},
+                        onTakeDose = {},
+                        onSnoozeDose = {},
+                        onSkipDose = {},
+                        onAddWater = {},
+                        onNavigateToMeds = {},
+                        onNavigateToCheckups = {},
+                        onNavigateToVitals = {},
+                        onNavigateToAsk = {},
+                        updateState = updateState,
+                        onDismissUpdateBanner = {
+                            val current = updateState as AppUpdateUiState.UpdateAvailable
+                            updateState = current.copy(isDismissedForBanner = true)
+                        }
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("today_update_banner").assertIsDisplayed()
+        composeRule.onNodeWithText("Update available · v1.0.15").assertIsDisplayed()
+        composeRule.onNodeWithTag("today_update_dismiss_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("today_update_banner").assertDoesNotExist()
+    }
+
+    @Test
+    fun `profile screen opens app updates sheet with download action`() {
+        val sampleRelease = AppReleaseInfo(
+            tagName = "v1.0.15",
+            versionName = "1.0.15",
+            title = "Renoko v1.0.15",
+            releaseNotes = "Latest bug fixes and improvements.",
+            apkDownloadUrl = "https://github.com/rey/renoko/releases/download/v1.0.15/renoko-v1.0.15.apk",
+            releasePageUrl = "https://github.com/rey/renoko/releases/tag/v1.0.15"
+        )
+
+        composeRule.setContent {
+            CompositionLocalProvider(
+                LocalAppLanguage provides AppLanguage.EN,
+                LocalAppStrings provides stringsFor(AppLanguage.EN)
+            ) {
+                RenokoTheme(appearanceMode = AppearanceMode.LIGHT) {
+                    ProfileScreen(
+                        uiState = sampleUiState(),
+                        email = "reyjoypsabino@gmail.com",
+                        appearanceMode = AppearanceMode.LIGHT,
+                        selectedLanguage = AppLanguage.EN,
+                        currentRegion = "PH",
+                        customEmergencyNumber = null,
+                        updateState = AppUpdateUiState.UpdateAvailable(
+                            installedVersion = "1.0.0",
+                            release = sampleRelease
+                        ),
+                        configuredUpdateRepo = "rey/renoko",
+                        onBack = {},
+                        onChangeAppearance = {},
+                        onChangeLanguage = {},
+                        onSaveProfile = { _, _, _, _, _, _, _, _, _ -> },
+                        onSignOut = {}
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("profile_app_updates_row"))
+        composeRule.onNodeWithTag("profile_app_updates_row").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Renoko v1.0.15 is ready").assertIsDisplayed()
+        composeRule.onNodeWithTag("profile_update_download_button").performScrollTo().assertIsDisplayed()
     }
 }

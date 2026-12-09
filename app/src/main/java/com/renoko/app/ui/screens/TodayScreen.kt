@@ -39,6 +39,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.renoko.app.R
+import com.renoko.app.data.AppUpdateChecker
+import com.renoko.app.data.AppUpdateUiState
 import com.renoko.app.data.AppearanceMode
 import com.renoko.app.data.DoseStatus
 import com.renoko.app.data.LocalAppStrings
@@ -56,6 +58,7 @@ import com.renoko.app.ui.components.RenokoIcons
 import com.renoko.app.ui.components.RenokoListRow
 import com.renoko.app.ui.components.RenokoPlusBadge
 import com.renoko.app.ui.components.SectionHeader
+import com.renoko.app.ui.components.TodayUpdateBanner
 import com.renoko.app.ui.components.WeekSummarySheet
 import com.renoko.app.ui.components.shareDoctorSummary
 import com.renoko.app.ui.theme.LocalRenokoColors
@@ -83,7 +86,9 @@ fun TodayScreen(
     onNavigateToMeds: () -> Unit,
     onNavigateToCheckups: () -> Unit,
     onNavigateToVitals: () -> Unit,
-    onNavigateToAsk: () -> Unit
+    onNavigateToAsk: () -> Unit,
+    updateState: AppUpdateUiState = AppUpdateUiState.Idle,
+    onDismissUpdateBanner: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val ext = LocalRenokoColors.current
@@ -175,6 +180,16 @@ fun TodayScreen(
                 title = greetingTitle,
                 subtitle = greetingSubtitle
             )
+        }
+
+        if (updateState is AppUpdateUiState.UpdateAvailable && !updateState.isDismissedForBanner) {
+            item(key = "today_update_banner_item") {
+                TodayUpdateBanner(
+                    state = updateState,
+                    onDownload = { url -> AppUpdateChecker.openUpdateUrl(context, url) },
+                    onDismiss = onDismissUpdateBanner
+                )
+            }
         }
 
         if (nextDose != null) {
@@ -272,7 +287,11 @@ fun TodayScreen(
                     icon = RenokoIcons.Drop,
                     label = "Water",
                     value = "$waterGlasses of 8 glasses",
-                    note = "Not saved yet",
+                    note = when {
+                        waterGlasses == 0 -> "Not logged yet"
+                        waterGlasses >= 8 -> "Saved · Daily goal reached"
+                        else -> "Saved · ${8 - waterGlasses} left for goal"
+                    },
                     emphasized = waterGlasses > 0,
                     actionLabel = "+1 glass",
                     onAction = onAddWater,

@@ -1,6 +1,7 @@
 package com.renoko.app
 
 import com.renoko.app.data.AppLanguage
+import com.renoko.app.data.AppUpdateChecker
 import com.renoko.app.data.BpTarget
 import com.renoko.app.data.DoseRecord
 import com.renoko.app.data.DoseScheduler
@@ -215,5 +216,40 @@ class RenokoCoreLogicTest {
             uiState = uiState
         )
         assertEquals(3, followUps.size)
+    }
+
+    @Test
+    fun `app update checker compares versions normalizes repo slugs and parses GitHub releases`() {
+        assertTrue(AppUpdateChecker.isNewerVersion("v1.0.12", "1.0.5"))
+        assertTrue(AppUpdateChecker.isNewerVersion("1.1.0", "1.0.99"))
+        assertFalse(AppUpdateChecker.isNewerVersion("v1.0.5", "1.0.5"))
+        assertFalse(AppUpdateChecker.isNewerVersion("v1.0.2", "1.0.10"))
+
+        assertEquals("rey/renoko", AppUpdateChecker.normalizeRepoSlug("https://github.com/rey/renoko.git"))
+        assertEquals("rey/renoko", AppUpdateChecker.normalizeRepoSlug("rey/renoko/"))
+        assertNull(AppUpdateChecker.normalizeRepoSlug("invalid-slug"))
+
+        val releaseJson = """
+            {
+              "tag_name": "v1.0.14",
+              "name": "Renoko v1.0.14",
+              "body": "Fixed Clinics near me location and saved daily water intake.",
+              "html_url": "https://github.com/rey/renoko/releases/tag/v1.0.14",
+              "draft": false,
+              "assets": [
+                {
+                  "name": "renoko-v1.0.14.apk",
+                  "browser_download_url": "https://github.com/rey/renoko/releases/download/v1.0.14/renoko-v1.0.14.apk"
+                }
+              ]
+            }
+        """.trimIndent()
+        val parsed = AppUpdateChecker.parseGitHubReleaseJson(releaseJson)
+        assertEquals("v1.0.14", parsed?.tagName)
+        assertEquals("1.0.14", parsed?.versionName)
+        assertEquals(
+            "https://github.com/rey/renoko/releases/download/v1.0.14/renoko-v1.0.14.apk",
+            parsed?.preferredDownloadUrl
+        )
     }
 }

@@ -10,11 +10,19 @@ android {
     compileSdk = 36
 
     defaultConfig {
+        val ciVersionCode = System.getenv("RENOKO_VERSION_CODE")?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+        val ciVersionName = System.getenv("RENOKO_VERSION_NAME")?.trim()?.takeIf { it.isNotEmpty() } ?: "1.0.0"
+        val ciUpdateRepo = (System.getenv("RENOKO_UPDATE_REPO") ?: System.getenv("GITHUB_REPOSITORY"))
+            ?.trim()
+            ?.replace("\"", "")
+            .orEmpty()
+
         applicationId = "com.renoko.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = ciVersionCode
+        versionName = ciVersionName
+        buildConfigField("String", "UPDATE_REPO", "\"$ciUpdateRepo\"")
     }
 
     signingConfigs {

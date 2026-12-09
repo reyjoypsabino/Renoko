@@ -415,7 +415,8 @@ private fun AuthenticatedRenokoApp(
                     healthConnectManager = HealthConnectManager(context.applicationContext),
                     defaultFirstName = defaultFirstName,
                     defaultRegion = localRegion,
-                    initialLanguage = appLanguage
+                    initialLanguage = appLanguage,
+                    localPrefs = prefs
                 )
             }
         }
@@ -441,6 +442,8 @@ private fun AuthenticatedRenokoApp(
     val chatMessages by viewModel.chatMessages.collectAsStateWithLifecycle()
     val isAiBusy by viewModel.isAiBusy.collectAsStateWithLifecycle()
     val smartwatchState by viewModel.smartwatchState.collectAsStateWithLifecycle()
+    val updateState by viewModel.updateState.collectAsStateWithLifecycle()
+    val configuredUpdateRepo by viewModel.configuredUpdateRepo.collectAsStateWithLifecycle()
     val actionError by viewModel.actionError.collectAsStateWithLifecycle()
 
     val isReady = !uiState.isLoading && uiState.profile != null
@@ -642,6 +645,10 @@ private fun AuthenticatedRenokoApp(
                     onRefreshSmartwatchStatus = { viewModel.refreshSmartwatchStatus() },
                     onSmartwatchPermissionsResult = { viewModel.onHealthConnectPermissionsResult(it) },
                     onSyncSmartwatchVitals = { viewModel.syncSmartwatchVitals() },
+                    updateState = updateState,
+                    configuredUpdateRepo = configuredUpdateRepo,
+                    onCheckForUpdates = { viewModel.checkForUpdates(manual = true) },
+                    onSaveCustomUpdateRepo = { viewModel.saveCustomUpdateRepo(it) },
                     getCustomNumberForRegion = { code -> prefs.getCustomEmergencyNumber(code) },
                     onBack = { showProfile = false },
                     onChangeAppearance = onChangeAppearance,
@@ -694,7 +701,9 @@ private fun AuthenticatedRenokoApp(
                             activeTab = RenokoTab.MEDS
                         },
                         onNavigateToVitals = { activeTab = RenokoTab.VITALS },
-                        onNavigateToAsk = { activeTab = RenokoTab.ASK }
+                        onNavigateToAsk = { activeTab = RenokoTab.ASK },
+                        updateState = updateState,
+                        onDismissUpdateBanner = { viewModel.dismissUpdateBanner() }
                     )
 
                     RenokoTab.MEDS -> MedsScreen(

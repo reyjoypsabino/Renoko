@@ -126,6 +126,23 @@ class RenokoFirestoreRepository(private val db: FirebaseFirestore) {
         )
     }
 
+    fun observeTodayWater(date: String = LocalDate.now().toString()): Flow<Int> = flow {
+        val uid = requireUserId()
+        val path = "users/$uid/waterLogs/$date"
+        emitAll(
+            userDoc(uid).collection("waterLogs").document(date).snapshots()
+                .map { snap ->
+                    if (snap.exists()) {
+                        (snap.get("glasses") as? Number)?.toInt()?.coerceIn(0, 20) ?: 0
+                    } else 0
+                }
+                .catch { error ->
+                    handleFlowError(error, OperationType.GET, path, uid)
+                    throw error
+                }
+        )
+    }
+
     private fun handleFlowError(error: Throwable, op: OperationType, path: String, uid: String) {
         val firestoreError = generateSequence(error) { it.cause }
             .filterIsInstance<FirebaseFirestoreException>()
@@ -549,6 +566,32 @@ class RenokoFirestoreRepository(private val db: FirebaseFirestore) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun saveWaterGlasses(date: String, glasses: Int): Result<Unit> {
+        val safeDate = date.trim()
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/waterLogs/$safeDate"
+        return try {
+            val uid = requireUserId()
+            require(Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$").matches(safeDate)) {
+                "Invalid water log date."
+            }
+            val safeGlasses = glasses.coerceIn(0, 20)
+            val ref = userDoc(uid).collection("waterLogs").document(safeDate)
+            path = ref.path
+            val payload = mapOf(
+                "date" to safeDate,
+                "glasses" to safeGlasses,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            ref.set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(e)
         }
     }

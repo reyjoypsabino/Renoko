@@ -91,6 +91,17 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["type", "unit", "measuredAt", "source", "createdAt", "updatedAt"]
+    },
+    "WaterLog": {
+      "title": "WaterLog",
+      "description": "Daily water intake count keyed by YYYY-MM-DD",
+      "type": "object",
+      "properties": {
+        "date": { "type": "string" },
+        "glasses": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["date", "glasses", "updatedAt"]
     }
   },
   "firestore": {
@@ -113,6 +124,10 @@
     "/users/{uid}/vitals/{id}": {
       "schema": { "$ref": "#/entities/Vital" },
       "description": "Owner-only vital readings"
+    },
+    "/users/{uid}/waterLogs/{id}": {
+      "schema": { "$ref": "#/entities/WaterLog" },
+      "description": "Owner-only daily water intake logs keyed by YYYY-MM-DD"
     }
   }
 }

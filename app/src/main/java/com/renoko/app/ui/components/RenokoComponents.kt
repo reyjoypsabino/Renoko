@@ -1,10 +1,19 @@
 package com.renoko.app.ui.components
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.app.DatePickerDialog
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationManager
 import android.net.Uri
+import android.os.Build
+import android.os.CancellationSignal
 import androidx.annotation.DrawableRes
+import androidx.core.content.ContextCompat
+import androidx.core.location.LocationManagerCompat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -74,11 +83,14 @@ import com.renoko.app.data.EmergencyDirectory
 import com.renoko.app.data.ProfileDetailsHelper
 import com.renoko.app.ui.theme.LocalRenokoColors
 import com.renoko.app.viewmodel.RenokoUiState
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import java.text.SimpleDateFormat
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Date
 import java.util.Locale
+import kotlin.coroutines.resume
 
 fun openEmergencyDialer(context: Context, phoneNumber: String) {
     val clean = phoneNumber.replace(Regex("[^\\d+]"), "")
@@ -86,12 +98,136 @@ fun openEmergencyDialer(context: Context, phoneNumber: String) {
     runCatching { context.startActivity(intent) }
 }
 
-fun openClinicsInMaps(context: Context) {
-    val intent = Intent(
-        Intent.ACTION_VIEW,
-        Uri.parse("https://www.google.com/maps/search/?api=1&query=clinic%20near%20me")
+fun hasClinicLocationPermission(context: Context): Boolean {
+    val coarse = ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.ACCESS_COARSE_LOCATION
+    ) == PackageManager.PERMISSION_GRANTED
+    val fine = ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.ACCESS_FINE_LOCATION
+    ) == PackageManager.PERMISSION_GRANTED
+    return coarse || fine
+}
+
+@SuppressLint("MissingPermission")
+suspend fun resolveCurrentDeviceLocation(context: Context): Location? {
+    if (!hasClinicLocationPermission(context)) return null
+    val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+        ?: return null
+
+    val candidateProviders = buildList {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            add(LocationManager.FUSED_PROVIDER)
+        }
+        add(LocationManager.NETWORK_PROVIDER)
+        add(LocationManager.GPS_PROVIDER)
+        add(LocationManager.PASSIVE_PROVIDER)
+    }.distinct()
+
+    val bestLastKnown = candidateProviders
+        .mapNotNull { provider ->
+            runCatching { locationManager.getLastKnownLocation(provider) }.getOrNull()
+        }
+        .filter { it.latitude != 0.0 || it.longitude != 0.0 }
+        .maxByOrNull { it.time }
+
+    val fiveMinutesMs = 5L * 60L * 1000L
+    if (bestLastKnown != null && (System.currentTimeMillis() - bestLastKnown.time) <= fiveMinutesMs) {
+        return bestLastKnown
+    }
+
+    val activeProvider = candidateProviders.firstOrNull { provider ->
+        provider != LocationManager.PASSIVE_PROVIDER &&
+            runCatching { locationManager.isProviderEnabled(provider) }.getOrDefault(false)
+    }
+
+    val freshLocation = if (activeProvider != null) {
+        withTimeoutOrNull(3_000L) {
+            suspendCancellableCoroutine<Location?> { cont ->
+                val signal = CancellationSignal()
+                cont.invokeOnCancellation { signal.cancel() }
+                runCatching {
+                    LocationManagerCompat.getCurrentLocation(
+                        locationManager,
+                        activeProvider,
+                        signal,
+                        ContextCompat.getMainExecutor(context)
+                    ) { loc ->
+                        if (cont.isActive) cont.resume(loc)
+                    }
+                }.onFailure {
+                    if (cont.isActive) cont.resume(null)
+                }
+            }
+        }
+    } else null
+
+    return freshLocation?.takeIf { it.latitude != 0.0 || it.longitude != 0.0 } ?: bestLastKnown
+}
+
+fun buildClinicsMapsIntents(
+    latitude: Double? = null,
+    longitude: Double? = null,
+    regionName: String? = null
+): List<Intent> {
+    val hasValidCoords = latitude != null && longitude != null &&
+        latitude.isFinite() && longitude.isFinite() &&
+        latitude in -90.0..90.0 && longitude in -180.0..180.0 &&
+        (latitude != 0.0 || longitude != 0.0)
+
+    if (hasValidCoords) {
+        val latStr = String.format(Locale.US, "%.5f", latitude)
+        val lngStr = String.format(Locale.US, "%.5f", longitude)
+        val geoUri = Uri.parse("geo:$latStr,$lngStr?z=15&q=${Uri.encode("clinics")}")
+        val webUri = Uri.parse("https://www.google.com/maps/search/clinics/@$latStr,$lngStr,15z")
+        return listOf(
+            Intent(Intent.ACTION_VIEW, geoUri).setPackage("com.google.android.apps.maps"),
+            Intent(Intent.ACTION_VIEW, geoUri),
+            Intent(Intent.ACTION_VIEW, webUri)
+        )
+    }
+
+    val geoFallbackUri = Uri.parse("geo:0,0?q=${Uri.encode("clinics near me")}")
+    val webQuery = if (!regionName.isNullOrBlank()) {
+        "clinics near me $regionName"
+    } else {
+        "clinics near me"
+    }
+    val webFallbackUri = Uri.parse(
+        "https://www.google.com/maps/search/?api=1&query=${Uri.encode(webQuery)}"
     )
-    runCatching { context.startActivity(intent) }
+    return listOf(
+        Intent(Intent.ACTION_VIEW, geoFallbackUri).setPackage("com.google.android.apps.maps"),
+        Intent(Intent.ACTION_VIEW, geoFallbackUri),
+        Intent(Intent.ACTION_VIEW, webFallbackUri)
+    )
+}
+
+fun openClinicsInMaps(
+    context: Context,
+    latitude: Double? = null,
+    longitude: Double? = null,
+    regionName: String? = null
+) {
+    val intents = buildClinicsMapsIntents(
+        latitude = latitude,
+        longitude = longitude,
+        regionName = regionName
+    )
+    for (intent in intents) {
+        val launched = runCatching {
+            if (intent.resolveActivity(context.packageManager) != null) {
+                context.startActivity(intent)
+                true
+            } else {
+                false
+            }
+        }.getOrDefault(false)
+        if (launched) return
+    }
+    // Last-resort direct start on the web URL if resolveActivity was filtered.
+    runCatching { context.startActivity(intents.last()) }
 }
 
 fun shareDoctorSummary(context: Context, uiState: RenokoUiState) {
@@ -494,7 +630,9 @@ fun RenokoEmergencyPill(
                 text = "Emergency",
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.SemiBold,
-                color = ext.onCritical
+                color = ext.onCritical,
+                maxLines = 1,
+                softWrap = false
             )
         }
     }

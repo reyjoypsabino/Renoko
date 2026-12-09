@@ -214,6 +214,22 @@ service cloud.firestore {
         allow read, delete: if isOwner(uid);
         allow create, update: if isOwner(uid) && validVital();
       }
+
+      // ---------- waterLogs: daily water intake keyed by YYYY-MM-DD ----------
+      function validWaterLog(id) {
+        let d = data();
+        return d.keys().hasOnly(['date', 'glasses', 'updatedAt'])
+          && d.keys().hasAll(['date', 'glasses', 'updatedAt'])
+          && isDate(d.date)
+          && id == d.date
+          && d.glasses is int && d.glasses >= 0 && d.glasses <= 20
+          && d.updatedAt is timestamp && d.updatedAt <= request.time;
+      }
+
+      match /waterLogs/{id} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid) && validWaterLog(id);
+      }
     }
 
     // Everything else, including any future collection, stays closed until it has its own rules.

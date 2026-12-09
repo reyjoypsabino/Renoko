@@ -5,7 +5,10 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.renoko.app.BuildConfig
 import com.renoko.app.data.AppLanguage
+import com.renoko.app.data.AppUpdateChecker
+import com.renoko.app.data.AppUpdateUiState
 import com.renoko.app.data.AppointmentRecord
 import com.renoko.app.data.DailyHealthGuidance
 import com.renoko.app.data.stringsFor
@@ -17,6 +20,7 @@ import com.renoko.app.data.HealthConnectAvailability
 import com.renoko.app.data.HealthConnectManager
 import com.renoko.app.data.HealthConnectStatus
 import com.renoko.app.data.HealthScopeGuard
+import com.renoko.app.data.LocalPrefsStore
 import com.renoko.app.data.MedicineRecord
 import com.renoko.app.data.RedFlagChecker
 import com.renoko.app.data.RenokoAiRepository
@@ -103,7 +107,8 @@ class RenokoViewModel(
     private val healthConnectManager: HealthConnectManager,
     defaultFirstName: String?,
     defaultRegion: String?,
-    initialLanguage: AppLanguage = AppLanguage.EN
+    initialLanguage: AppLanguage = AppLanguage.EN,
+    private val localPrefs: LocalPrefsStore? = null
 ) : ViewModel() {
 
     private val _syncError = MutableStateFlow<String?>(null)
@@ -128,9 +133,23 @@ class RenokoViewModel(
     private val _smartwatchState = MutableStateFlow(SmartwatchSyncUiState())
     val smartwatchState: StateFlow<SmartwatchSyncUiState> = _smartwatchState.asStateFlow()
 
+    private val _configuredUpdateRepo = MutableStateFlow(resolveActiveUpdateRepo())
+    val configuredUpdateRepo: StateFlow<String> = _configuredUpdateRepo.asStateFlow()
+
+    private val _updateState = MutableStateFlow<AppUpdateUiState>(
+        if (resolveActiveUpdateRepo().isBlank()) AppUpdateUiState.NotConfigured else AppUpdateUiState.Idle
+    )
+    val updateState: StateFlow<AppUpdateUiState> = _updateState.asStateFlow()
+
     private var guidanceJob: Job? = null
     private var guidanceLoadedOnce = false
     private var smartwatchAutoSyncedOnce = false
+
+    private fun resolveActiveUpdateRepo(): String {
+        val buildRepo = AppUpdateChecker.normalizeRepoSlug(BuildConfig.UPDATE_REPO)
+        if (!buildRepo.isNullOrBlank()) return buildRepo
+        return AppUpdateChecker.normalizeRepoSlug(localPrefs?.getCustomUpdateRepo()).orEmpty()
+    }
 
     fun setLanguage(newLanguage: AppLanguage) {
         if (_language.value == newLanguage) return
@@ -181,6 +200,13 @@ class RenokoViewModel(
                 .onFailure { _actionError.value = it.localizedMessage }
         }
         viewModelScope.launch {
+            repository.observeTodayWater()
+                .catch { e -> handleStreamError(e, "water"); emit(0) }
+                .collect { savedGlasses ->
+                    _waterGlasses.value = savedGlasses
+                }
+        }
+        viewModelScope.launch {
             uiState.collect { state ->
                 if (state.isLoading || state.profile == null) return@collect
                 if (!smartwatchAutoSyncedOnce && state.profile.onboardedAt != null) {
@@ -189,6 +215,59 @@ class RenokoViewModel(
                 }
             }
         }
+        checkForUpdates(manual = false)
+    }
+
+    fun checkForUpdates(manual: Boolean = false) {
+        val repo = resolveActiveUpdateRepo()
+        _configuredUpdateRepo.value = repo
+        if (repo.isBlank()) {
+            _updateState.value = AppUpdateUiState.NotConfigured
+            return
+        }
+        if (_updateState.value is AppUpdateUiState.Checking) return
+        if (manual) {
+            _updateState.value = AppUpdateUiState.Checking
+        }
+        viewModelScope.launch {
+            val result = AppUpdateChecker.fetchLatestRelease(repo)
+            result.onSuccess { release ->
+                val installed = BuildConfig.VERSION_NAME
+                if (release != null && AppUpdateChecker.isNewerVersion(release.tagName, installed)) {
+                    val dismissedTag = localPrefs?.getDismissedUpdateTag()
+                    _updateState.value = AppUpdateUiState.UpdateAvailable(
+                        installedVersion = installed,
+                        release = release,
+                        isDismissedForBanner = !manual && dismissedTag == release.tagName
+                    )
+                } else {
+                    _updateState.value = AppUpdateUiState.UpToDate(
+                        installedVersion = installed,
+                        checkedAtMs = System.currentTimeMillis()
+                    )
+                }
+            }.onFailure { err ->
+                if (manual) {
+                    _updateState.value = AppUpdateUiState.Error(
+                        err.localizedMessage ?: "Could not check for updates. Check your internet connection."
+                    )
+                }
+            }
+        }
+    }
+
+    fun dismissUpdateBanner() {
+        val current = _updateState.value as? AppUpdateUiState.UpdateAvailable ?: return
+        localPrefs?.setDismissedUpdateTag(current.release.tagName)
+        _updateState.value = current.copy(isDismissedForBanner = true)
+    }
+
+    fun saveCustomUpdateRepo(rawRepo: String): Boolean {
+        val clean = AppUpdateChecker.normalizeRepoSlug(rawRepo) ?: return false
+        localPrefs?.setCustomUpdateRepo(clean)
+        _configuredUpdateRepo.value = clean
+        checkForUpdates(manual = true)
+        return true
     }
 
     fun refreshSmartwatchStatus(autoSyncIfConnected: Boolean = false) {
@@ -325,7 +404,18 @@ class RenokoViewModel(
     }
 
     fun incrementWater() {
-        _waterGlasses.update { (it + 1).coerceAtMost(20) }
+        val previous = _waterGlasses.value
+        val next = (previous + 1).coerceAtMost(20)
+        if (next == previous) return
+        _waterGlasses.value = next
+        val today = LocalDate.now().toString()
+        viewModelScope.launch {
+            repository.saveWaterGlasses(today, next)
+                .onFailure {
+                    _waterGlasses.value = previous
+                    _actionError.value = it.localizedMessage ?: "Could not save water intake."
+                }
+        }
     }
 
     fun markDose(dose: ScheduledDose, state: String, snoozeMinutes: Long? = null) {
