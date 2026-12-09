@@ -15,7 +15,8 @@ android {
         val ciUpdateRepo = (System.getenv("RENOKO_UPDATE_REPO") ?: System.getenv("GITHUB_REPOSITORY"))
             ?.trim()
             ?.replace("\"", "")
-            .orEmpty()
+            ?.takeIf { it.isNotEmpty() }
+            ?: "reyjoypsabino/Renoko"
 
         applicationId = "com.renoko.app"
         minSdk = 26
