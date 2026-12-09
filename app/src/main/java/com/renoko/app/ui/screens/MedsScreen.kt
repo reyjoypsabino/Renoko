@@ -101,7 +101,8 @@ fun MedsScreen(
         reminder: String,
         onDone: () -> Unit
     ) -> Unit,
-    onDeleteAppointment: (String) -> Unit
+    onDeleteAppointment: (String) -> Unit,
+    onOpenRenokoPlus: () -> Unit = {}
 ) {
     val ext = LocalRenokoColors.current
     var showAddMedicine by remember { mutableStateOf(false) }
@@ -152,9 +153,14 @@ fun MedsScreen(
         if (selectedSegment == 0) {
             // Figma Reminder Quota Card with ProgressBar (meds-screen.tsx lines 43-51)
             item {
-                RenokoCard {
+                RenokoCard(
+                    modifier = Modifier.testTag("meds_plus_quota_card")
+                ) {
                     Column(
-                        modifier = Modifier.padding(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = onOpenRenokoPlus)
+                            .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(

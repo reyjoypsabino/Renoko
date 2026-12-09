@@ -444,6 +444,7 @@ fun ProfileScreen(
     onChangeAppearance: (AppearanceMode) -> Unit,
     onChangeLanguage: (AppLanguage) -> Unit = {},
     onReplayOnboarding: () -> Unit = {},
+    onOpenRenokoPlus: () -> Unit = {},
     onSaveProfile: (
         firstName: String,
         region: String,
@@ -593,10 +594,8 @@ fun ProfileScreen(
                     RenokoButton(
                         label = "See Renoko Plus",
                         block = true,
-                        onClick = {
-                            infoSheetTitleAndBody = "Renoko Plus" to
-                                "Renoko Plus unlocks unlimited medicine reminders, prescription scanning, and personalized AI health guidance. Emergency help and first-aid guides always stay free."
-                        }
+                        onClick = onOpenRenokoPlus,
+                        modifier = Modifier.testTag("see_renoko_plus_button")
                     )
                     Text(
                         text = "Emergency help is always free.",

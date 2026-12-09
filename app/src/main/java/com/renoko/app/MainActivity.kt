@@ -78,6 +78,7 @@ import com.renoko.app.ui.screens.OnboardingConsentScreen
 import com.renoko.app.ui.screens.OnboardingDetailsScreen
 import com.renoko.app.ui.screens.OnboardingDoneScreen
 import com.renoko.app.ui.screens.ProfileScreen
+import com.renoko.app.ui.screens.RenokoPlusScreen
 import com.renoko.app.ui.screens.ScanPrescriptionScreen
 import com.renoko.app.ui.screens.TodayScreen
 import com.renoko.app.ui.screens.VitalsScreen
@@ -454,6 +455,7 @@ private fun AuthenticatedRenokoApp(
     var activeTab by rememberSaveable { mutableStateOf(RenokoTab.TODAY) }
     var medsSegment by rememberSaveable { mutableIntStateOf(0) }
     var showProfile by rememberSaveable { mutableStateOf(false) }
+    var showRenokoPlus by rememberSaveable { mutableStateOf(false) }
     var showScanPrescription by rememberSaveable { mutableStateOf(false) }
     var onboardingStep by rememberSaveable { mutableStateOf(OnboardingStep.CONSENT) }
     var replayOnboarding by rememberSaveable { mutableStateOf(false) }
@@ -585,7 +587,7 @@ private fun AuthenticatedRenokoApp(
         contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
-            if (!showProfile && !imeVisible) {
+            if (!showProfile && !showRenokoPlus && !imeVisible) {
                 Column {
                     HorizontalDivider(color = ext.divider)
                     NavigationBar(
@@ -633,7 +635,11 @@ private fun AuthenticatedRenokoApp(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            if (showProfile) {
+            if (showRenokoPlus) {
+                RenokoPlusScreen(
+                    onBack = { showRenokoPlus = false }
+                )
+            } else if (showProfile) {
                 ProfileScreen(
                     uiState = uiState,
                     email = user.email,
@@ -658,6 +664,7 @@ private fun AuthenticatedRenokoApp(
                         onboardingStep = OnboardingStep.CONSENT
                         replayOnboarding = true
                     },
+                    onOpenRenokoPlus = { showRenokoPlus = true },
                     onSaveProfile = { firstName, region, customNum, birthDate, updateBirthDate, sex, updateSex, aiConsent, emergencyInfo ->
                         onUpdateLocalRegion(region, customNum)
                         viewModel.updateProfile(
@@ -730,7 +737,8 @@ private fun AuthenticatedRenokoApp(
                         onAddAppointment = { doctor, reason, place, startsAt, reminder, onDone ->
                             viewModel.addAppointment(doctor, reason, place, startsAt, reminder, onDone)
                         },
-                        onDeleteAppointment = { viewModel.deleteAppointment(it) }
+                        onDeleteAppointment = { viewModel.deleteAppointment(it) },
+                        onOpenRenokoPlus = { showRenokoPlus = true }
                     )
 
                     RenokoTab.ASK -> AskScreen(

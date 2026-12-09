@@ -17,6 +17,7 @@ import com.renoko.app.data.RedFlagChecker
 import com.renoko.app.data.VitalRecord
 import com.renoko.app.data.stringsFor
 import com.renoko.app.ui.components.smartwatchSummarySubtitle
+import com.renoko.app.ui.screens.RenokoPlusCatalog
 import com.renoko.app.viewmodel.ChatMessage
 import com.renoko.app.viewmodel.RenokoUiState
 import com.renoko.app.viewmodel.SmartwatchSyncUiState
@@ -251,5 +252,22 @@ class RenokoCoreLogicTest {
             "https://github.com/rey/renoko/releases/download/v1.0.14/renoko-v1.0.14.apk",
             parsed?.preferredDownloadUrl
         )
+    }
+
+    @Test
+    fun `renoko plus catalog matches figma rates and savings`() {
+        assertEquals("₱1,590", RenokoPlusCatalog.formatPeso(1590.0))
+        assertEquals("₱132.50", RenokoPlusCatalog.formatPeso(132.5))
+        assertEquals("₱199", RenokoPlusCatalog.formatPeso(199.0))
+        assertEquals(33, RenokoPlusCatalog.yearlySavingPercent())
+        assertEquals(132.5, RenokoPlusCatalog.yearlyPerMonth(), 0.001)
+
+        val yearly = RenokoPlusCatalog.plans[0]
+        val monthly = RenokoPlusCatalog.plans[1]
+        assertEquals("₱1,590 per year", yearly.title)
+        assertEquals("Save 33%. That is ₱132.50 a month.", yearly.detail)
+        assertEquals("Best value", yearly.tag)
+        assertEquals("₱199 per month", monthly.title)
+        assertEquals(6, RenokoPlusCatalog.comparison.size)
     }
 }

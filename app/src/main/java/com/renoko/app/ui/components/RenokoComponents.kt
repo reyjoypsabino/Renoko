@@ -358,6 +358,7 @@ fun RenokoButton(
     modifier: Modifier = Modifier,
     variant: RenokoButtonStyle = RenokoButtonStyle.PRIMARY,
     icon: ImageVector? = null,
+    leadingContent: (@Composable () -> Unit)? = null,
     block: Boolean = false,
     busy: Boolean = false,
     enabled: Boolean = true,
@@ -409,6 +410,9 @@ fun RenokoButton(
                     strokeWidth = 2.dp
                 )
                 Spacer(Modifier.width(8.dp))
+            } else if (leadingContent != null) {
+                leadingContent()
+                Spacer(Modifier.width(10.dp))
             } else if (icon != null) {
                 Icon(
                     imageVector = icon,

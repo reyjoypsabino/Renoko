@@ -236,6 +236,15 @@ fun WelcomeScreen(
             RenokoButton(
                 label = strings.continueWithGoogle,
                 variant = RenokoButtonStyle.OUTLINED,
+                leadingContent = {
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_google_g),
+                        contentDescription = null,
+                        modifier = Modifier
+                            .size(20.dp)
+                            .testTag("google_g_logo")
+                    )
+                },
                 block = true,
                 busy = isLoading,
                 onClick = {
@@ -467,6 +476,13 @@ fun WelcomeEmailScreen(
             RenokoButton(
                 label = stringResource(R.string.sign_in_with_google),
                 variant = RenokoButtonStyle.OUTLINED,
+                leadingContent = {
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_google_g),
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                },
                 block = true,
                 busy = googleBusy,
                 onClick = {

@@ -51,7 +51,7 @@ suspend fun sendEmailSignInLink(context: Context, email: String): EmailLinkResul
         return EmailLinkResult.Failure("Enter an email like name@example.com.")
     }
     return try {
-        val projectId = Firebase.app.options.projectId ?: "renoko"
+        val projectId = Firebase.app.options.projectId ?: "gen-lang-client-0694295836"
         val settings = actionCodeSettings {
             url = "https://$projectId.firebaseapp.com/finish-sign-in"
             handleCodeInApp = true
@@ -66,10 +66,14 @@ suspend fun sendEmailSignInLink(context: Context, email: String): EmailLinkResul
         when (e.errorCode) {
             "ERROR_OPERATION_NOT_ALLOWED", "OPERATION_NOT_ALLOWED" ->
                 EmailLinkResult.ProviderNotEnabled(
-                    "Email link sign-in is not enabled on this Firebase project yet. Enable Email/Password (Email link) in Firebase Console, or tap Continue with Google below."
+                    "Email link sign-in needs to be switched ON once in Firebase Console (Authentication → Sign-in method → Email/Password → Email link), or tap Continue with Google below."
                 )
             "ERROR_INVALID_EMAIL" ->
                 EmailLinkResult.Failure("Enter an email like name@example.com.")
+            "ERROR_UNAUTHORIZED_DOMAIN", "UNAUTHORIZED_DOMAIN" ->
+                EmailLinkResult.Failure(
+                    "This project's sign-in domain is not authorized yet in Firebase Console. Add it under Authentication → Settings → Authorized domains."
+                )
             else ->
                 EmailLinkResult.Failure(
                     "We could not send the email right now. Check your connection or tap Continue with Google."

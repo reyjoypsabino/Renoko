@@ -42,6 +42,7 @@ import com.renoko.app.ui.screens.AskScreen
 import com.renoko.app.ui.screens.HelpScreen
 import com.renoko.app.ui.screens.MedsScreen
 import com.renoko.app.ui.screens.ProfileScreen
+import com.renoko.app.ui.screens.RenokoPlusScreen
 import com.renoko.app.ui.screens.TodayScreen
 import com.renoko.app.ui.screens.VitalsScreen
 import com.renoko.app.ui.screens.WelcomeScreen
@@ -559,5 +560,41 @@ class RenokoUiCujRobolectricTest {
 
         composeRule.onNodeWithText("Renoko v1.0.15 is ready").assertIsDisplayed()
         composeRule.onNodeWithTag("profile_update_download_button").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `renoko plus screen shows figma rates toggles plans and opens payment notice`() {
+        composeRule.setContent {
+            CompositionLocalProvider(
+                LocalAppLanguage provides AppLanguage.EN,
+                LocalAppStrings provides stringsFor(AppLanguage.EN)
+            ) {
+                RenokoTheme(appearanceMode = AppearanceMode.LIGHT) {
+                    RenokoPlusScreen(onBack = {})
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Renoko Plus").assertIsDisplayed()
+        composeRule.onNodeWithTag("plus_plan_yearly").assertIsDisplayed()
+        composeRule.onNodeWithTag("plus_plan_monthly").assertIsDisplayed()
+        composeRule.onNodeWithTag("plus_comparison_table").assertIsDisplayed()
+
+        // Default yearly plan selected -> CTA shows yearly peso rate
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("plus_subscribe_button"))
+        composeRule.onNodeWithText("Subscribe for ₱1,590 a year").assertIsDisplayed()
+
+        // Switch to monthly plan -> CTA updates to monthly peso rate
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("plus_plan_monthly"))
+        composeRule.onNodeWithTag("plus_plan_monthly").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("plus_subscribe_button"))
+        composeRule.onNodeWithText("Subscribe for ₱199 a month").assertIsDisplayed()
+        composeRule.onNodeWithTag("plus_subscribe_button").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Subscribing is not available yet").assertIsDisplayed()
     }
 }
