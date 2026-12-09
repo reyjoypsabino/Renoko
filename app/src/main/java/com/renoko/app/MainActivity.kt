@@ -69,7 +69,6 @@ import com.renoko.app.data.LocalPrefsStore
 import com.renoko.app.data.RenokoAiRepository
 import com.renoko.app.data.RenokoFirestoreRepository
 import com.renoko.app.data.stringsFor
-import com.renoko.app.firebase.attemptAutoSignIn
 import com.renoko.app.firebase.configureAppCheck
 import com.renoko.app.firebase.isEmailSignInLink
 import com.renoko.app.firebase.signOutFromGoogle
@@ -229,33 +228,13 @@ private fun RenokoAppRoot(
         val listener = FirebaseAuth.AuthStateListener { auth ->
             val wasSignedOutOnWelcome = currentUser == null && authChecked
             currentUser = auth.currentUser
-            if (auth.currentUser != null) {
-                if (wasSignedOutOnWelcome) {
-                    justSignedIn = true
-                }
-                authChecked = true
+            if (auth.currentUser != null && wasSignedOutOnWelcome) {
+                justSignedIn = true
             }
+            authChecked = true
         }
         Firebase.auth.addAuthStateListener(listener)
         onDispose { Firebase.auth.removeAuthStateListener(listener) }
-    }
-
-    LaunchedEffect(minSplashElapsed) {
-        if (minSplashElapsed && Firebase.auth.currentUser == null && !authChecked) {
-            attemptAutoSignIn(
-                context = context,
-                credentialManager = credentialManager,
-                onAuthSuccess = {
-                    currentUser = Firebase.auth.currentUser
-                    authChecked = true
-                },
-                onUnauthenticated = {
-                    currentUser = null
-                    authChecked = true
-                },
-                scope = scope
-            )
-        }
     }
 
     val offlineEmergencyNumber = customEmergencyNumber ?: EmergencyDirectory.emergencyNumberFor(localRegion)

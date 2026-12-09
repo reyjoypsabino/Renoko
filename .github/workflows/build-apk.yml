@@ -85,16 +85,16 @@ jobs:
             exit 1
           fi
 
-      - name: Build Debug APK
+      - name: Build Release APK
         env:
           RENOKO_VERSION_CODE: ${{ steps.version.outputs.version_code }}
           RENOKO_VERSION_NAME: ${{ steps.version.outputs.version_name }}
           RENOKO_UPDATE_REPO: ${{ github.repository }}
-        run: gradle :app:assembleDebug --no-daemon --stacktrace
+        run: gradle :app:assembleRelease --no-daemon --stacktrace
 
       - name: Prepare versioned APK
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk "renoko-${{ steps.version.outputs.release_tag }}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "renoko-${{ steps.version.outputs.release_tag }}.apk"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
