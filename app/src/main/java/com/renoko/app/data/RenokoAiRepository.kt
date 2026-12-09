@@ -16,6 +16,7 @@ import com.google.firebase.ai.type.UnknownException
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.ai.type.thinkingConfig
+import com.renoko.app.firebase.diagnoseAppCheckFailure
 import java.io.IOException
 import org.json.JSONObject
 import kotlinx.coroutines.CancellationException
@@ -330,6 +331,19 @@ class RenokoAiRepository {
         }
     }
 
+    private fun isAppCheckFailure(e: Throwable): Boolean =
+        generateSequence<Throwable>(e) { it.cause }
+            .mapNotNull { it.message?.lowercase() }
+            .any { "app check" in it || "appcheck" in it }
+
+    private suspend fun enrichIfAppCheckError(e: Exception): Exception {
+        if (!isAppCheckFailure(e)) return e
+        val diagnostic = diagnoseAppCheckFailure()
+        Log.e(AI_TAG, "Firebase App Check failure detail: $diagnostic", e)
+        val base = e.localizedMessage?.trim().orEmpty().ifEmpty { "Firebase App Check token is invalid." }
+        return IllegalStateException("$base [$diagnostic]", e)
+    }
+
     private suspend fun <T> runWithFallback(
         primary: GenerativeModel = primaryModel,
         fallback: GenerativeModel = fallbackModel,
@@ -343,10 +357,16 @@ class RenokoAiRepository {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (!isTransientFailure(e)) throw e
+            if (!isTransientFailure(e)) throw enrichIfAppCheckError(e)
             Log.w(AI_TAG, "Primary model hit transient error; falling back", e)
         }
-        return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
+        return try {
+            withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            throw enrichIfAppCheckError(e)
+        }
     }
 
     fun buildContextSummary(

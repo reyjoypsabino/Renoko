@@ -85,6 +85,14 @@ jobs:
             exit 1
           fi
 
+      - name: Verify App Check reCAPTCHA config
+        run: |
+          if grep -q 'name="recaptcha_site_key"' app/src/main/res/values/firebase_applet_config.xml 2>/dev/null; then
+            echo "recaptcha_site_key resource is present in firebase_applet_config.xml."
+          else
+            echo "::warning::recaptcha_site_key is missing from app/src/main/res/values/firebase_applet_config.xml. Release App Check attestation will fail."
+          fi
+
       - name: Build Release APK
         env:
           RENOKO_VERSION_CODE: ${{ steps.version.outputs.version_code }}
