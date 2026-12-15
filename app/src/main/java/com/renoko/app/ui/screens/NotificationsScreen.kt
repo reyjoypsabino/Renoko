@@ -48,8 +48,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.renoko.app.notifications.KIND_CHECKUP
-import com.renoko.app.notifications.KIND_MEDICINE
 import com.renoko.app.notifications.RenokoReminderScheduler
 import com.renoko.app.ui.components.RenokoBanner
 import com.renoko.app.ui.components.RenokoBannerKind
@@ -150,7 +148,6 @@ fun NotificationsScreen(
     }
     var permissionDeniedOnce by remember { mutableStateOf(false) }
     var testNotice by remember { mutableStateOf<String?>(null) }
-    var testAlertActive by remember { mutableStateOf(false) }
 
     val refreshStatus: () -> Unit = {
         val granted = RenokoReminderScheduler.hasNotificationPermission(context)
@@ -298,58 +295,6 @@ fun NotificationsScreen(
                             },
                             modifier = Modifier.testTag("notifications_enable_button")
                         )
-                    } else {
-                        RenokoButton(
-                            label = "Test medicine reminder",
-                            icon = RenokoIcons.Bell,
-                            block = true,
-                            onClick = {
-                                val sent = RenokoReminderScheduler.showTestReminderNotification(
-                                    context = context,
-                                    kind = KIND_MEDICINE
-                                )
-                                testAlertActive = sent
-                                testNotice = if (sent) {
-                                    "Test medicine alert ringing — tap Stop below or on the notification."
-                                } else {
-                                    "Could not post notification. Check phone settings below."
-                                }
-                            },
-                            modifier = Modifier.testTag("notifications_test_button")
-                        )
-                        RenokoButton(
-                            label = "Test check-up reminder",
-                            icon = RenokoIcons.Calendar,
-                            variant = RenokoButtonStyle.OUTLINED,
-                            block = true,
-                            onClick = {
-                                val sent = RenokoReminderScheduler.showTestReminderNotification(
-                                    context = context,
-                                    kind = KIND_CHECKUP
-                                )
-                                testAlertActive = sent
-                                testNotice = if (sent) {
-                                    "Test check-up alert ringing — tap Stop below or on the notification."
-                                } else {
-                                    "Could not post notification. Check phone settings below."
-                                }
-                            },
-                            modifier = Modifier.testTag("notifications_test_checkup_button")
-                        )
-                        if (testAlertActive) {
-                            RenokoButton(
-                                label = "Stop test alert",
-                                icon = RenokoIcons.Stop,
-                                variant = RenokoButtonStyle.DANGER,
-                                block = true,
-                                onClick = {
-                                    RenokoReminderScheduler.stopTestReminderNotification(context)
-                                    testAlertActive = false
-                                    testNotice = "Test alert stopped."
-                                },
-                                modifier = Modifier.testTag("notifications_stop_test_button")
-                            )
-                        }
                     }
 
                     if (notificationsEnabled && !exactAlarmsAllowed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

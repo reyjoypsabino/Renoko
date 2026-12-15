@@ -62,13 +62,19 @@ data class SyncedDeviceVital(
     val sourceLabel: String
 )
 
+enum class CompanionDeviceCategory(val label: String) {
+    BP_CUFF("BP cuffs & devices"),
+    SMARTWATCH("Smartwatches")
+}
+
 data class WatchCompanionAppGuide(
     val id: String,
     val displayName: String,
     val packageNames: List<String>,
     val commonModels: String,
     val healthConnectSteps: List<String>,
-    val watchNotificationSteps: List<String>
+    val watchNotificationSteps: List<String>,
+    val category: CompanionDeviceCategory = CompanionDeviceCategory.SMARTWATCH
 )
 
 data class InstalledCompanionApp(
@@ -148,15 +154,156 @@ class HealthConnectManager(private val context: Context) {
         }
 
         val WATCH_COMPANION_GUIDES: List<WatchCompanionAppGuide> = listOf(
+            // Blood pressure cuffs & home medical devices
+            WatchCompanionAppGuide(
+                id = "omron",
+                displayName = "OMRON Connect",
+                packageNames = listOf(
+                    "jp.co.omron.healthcare.omron_connect",
+                    "com.omronhealthcare.omronconnect",
+                    "com.omronhealthcare.omronconnect.us"
+                ),
+                commonModels = "OMRON Bluetooth BP cuffs (HEM-7156T, Evolv, Platinum, Silver, Complete)",
+                category = CompanionDeviceCategory.BP_CUFF,
+                healthConnectSteps = listOf(
+                    "Pair your OMRON blood pressure cuff inside OMRON Connect and take or sync a reading.",
+                    "In OMRON Connect, open More → Profile / App Settings → Health Connect (or Google Fit) and turn Blood Pressure & Heart Rate syncing ON.",
+                    "Return to Renoko and tap Sync device vitals now—or use the Bluetooth tab to pair standard Bluetooth cuffs directly."
+                ),
+                watchNotificationSteps = listOf(
+                    "OMRON BP cuffs do not display phone notifications. Use Watch alerts for smartwatches."
+                )
+            ),
+            WatchCompanionAppGuide(
+                id = "withings",
+                displayName = "Withings",
+                packageNames = listOf("com.withings.wiscale2"),
+                commonModels = "Withings BPM Connect / Core cuffs, Body smart scales & ScanWatch",
+                category = CompanionDeviceCategory.BP_CUFF,
+                healthConnectSteps = listOf(
+                    "Open the Withings app → Profile → Health Connect (under Partner Apps).",
+                    "Turn ON Blood pressure, Weight, Heart rate, and Oxygen saturation.",
+                    "Return to Renoko and tap Sync device vitals now."
+                ),
+                watchNotificationSteps = listOf(
+                    "For Withings ScanWatch: open Withings → Devices → Notifications and switch ON Renoko."
+                )
+            ),
+            WatchCompanionAppGuide(
+                id = "beurer_microlife",
+                displayName = "Beurer / Microlife / Yuwell",
+                packageNames = listOf(
+                    "com.beurer.connect.healthmanager",
+                    "com.beurer.healthmanagerpro",
+                    "com.microlife.connectedhealth",
+                    "com.yuwell.health",
+                    "com.rossmax.healthstyle",
+                    "com.ihealthlabs.MyVitalsPro"
+                ),
+                commonModels = "Beurer BM, Microlife, Rossmax, Yuwell & iHealth BP cuffs and oximeters",
+                category = CompanionDeviceCategory.BP_CUFF,
+                healthConnectSteps = listOf(
+                    "Many Beurer, Microlife, Rossmax, Yuwell, and A&D cuffs work directly in Renoko's Bluetooth tab—press the Bluetooth button on your cuff and tap Scan.",
+                    "Or open your cuff's companion app → Settings → Health Connect / Google Fit and enable Blood Pressure export.",
+                    "Return to Renoko and tap Sync device vitals now."
+                ),
+                watchNotificationSteps = listOf(
+                    "Blood pressure cuffs and oximeters sync readings only and do not receive watch alerts."
+                )
+            ),
+            // Major smartwatches
+            WatchCompanionAppGuide(
+                id = "samsung_health",
+                displayName = "Samsung Health",
+                packageNames = listOf("com.sec.android.app.shealth"),
+                commonModels = "Samsung Galaxy Watch 4/5/6/7/Ultra & Galaxy Fit",
+                category = CompanionDeviceCategory.SMARTWATCH,
+                healthConnectSteps = listOf(
+                    "Open Samsung Health → Menu (⋮) → Settings → Health Connect.",
+                    "Turn ON Allow all (Heart rate, Blood pressure, Blood oxygen, Blood glucose, and Weight).",
+                    "Return to Renoko and tap Sync device vitals now."
+                ),
+                watchNotificationSteps = listOf(
+                    "Open Galaxy Wearable → Watch settings → Notifications → App notifications.",
+                    "Switch ON Renoko so medicine and check-up reminders vibrate on your Galaxy Watch."
+                )
+            ),
+            WatchCompanionAppGuide(
+                id = "fitbit_pixel",
+                displayName = "Fitbit / Pixel Watch",
+                packageNames = listOf("com.fitbit.FitbitMobile", "com.google.android.apps.wear.companion"),
+                commonModels = "Google Pixel Watch 1/2/3 & Fitbit Charge, Versa, Sense, Inspire",
+                category = CompanionDeviceCategory.SMARTWATCH,
+                healthConnectSteps = listOf(
+                    "Open the Fitbit app → You / Settings → Health Connect → turn Sync with Health Connect ON.",
+                    "Allow Heart rate, Oxygen saturation (SpO2), Weight, and Blood glucose.",
+                    "Return to Renoko and tap Sync device vitals now."
+                ),
+                watchNotificationSteps = listOf(
+                    "Open the Watch (Pixel Watch) or Fitbit app → Notifications → App notifications.",
+                    "Turn ON Renoko so reminders buzz on your wrist."
+                )
+            ),
+            WatchCompanionAppGuide(
+                id = "garmin",
+                displayName = "Garmin Connect",
+                packageNames = listOf("com.garmin.android.apps.connectmobile"),
+                commonModels = "Garmin Venu, Forerunner, Vivoactive, Fenix & Index BPM cuff / scale",
+                category = CompanionDeviceCategory.SMARTWATCH,
+                healthConnectSteps = listOf(
+                    "Open Garmin Connect → More → Settings → Connected Apps → Health Connect (or use Health Sync to bridge Garmin to Health Connect).",
+                    "Enable Heart rate, Pulse Ox (SpO2), Blood pressure, and Weight.",
+                    "Return to Renoko and tap Sync device vitals now."
+                ),
+                watchNotificationSteps = listOf(
+                    "Open Garmin Connect → Settings → Notifications → App Notifications.",
+                    "Switch ON Renoko so reminders vibrate on your Garmin watch."
+                )
+            ),
+            WatchCompanionAppGuide(
+                id = "xiaomi_zepp",
+                displayName = "Mi Fitness / Zepp",
+                packageNames = listOf(
+                    "com.mi.health",
+                    "com.xiaomi.wearable",
+                    "com.huami.watch.hmwatchmanager"
+                ),
+                commonModels = "Xiaomi Watch, Redmi Watch, Mi Band, Amazfit GTR / GTS / Bip / Balance",
+                category = CompanionDeviceCategory.SMARTWATCH,
+                healthConnectSteps = listOf(
+                    "Open Mi Fitness or Zepp → Profile → Third-party data / Add accounts → Health Connect (or Google Fit).",
+                    "Allow Heart rate, SpO2, and Weight write permissions.",
+                    "Return to Renoko and tap Sync device vitals now."
+                ),
+                watchNotificationSteps = listOf(
+                    "Open Mi Fitness or Zepp → Device → App notifications → turn ON Renoko."
+                )
+            ),
+            WatchCompanionAppGuide(
+                id = "huawei_health",
+                displayName = "Huawei Health",
+                packageNames = listOf("com.huawei.health"),
+                commonModels = "Huawei Watch GT, Watch D (BP), Watch Fit & Band",
+                category = CompanionDeviceCategory.SMARTWATCH,
+                healthConnectSteps = listOf(
+                    "Open Huawei Health → Me → Privacy management → Data sharing and authorization.",
+                    "Link Health Connect or Google Fit, then return to Renoko and tap Sync device vitals now."
+                ),
+                watchNotificationSteps = listOf(
+                    "Open Huawei Health → Devices → select your watch → Notifications → switch ON Renoko."
+                )
+            ),
+            // Aolon & budget smartwatches
             WatchCompanionAppGuide(
                 id = "dafit",
                 displayName = "Da Fit",
                 packageNames = listOf("com.crrepa.band.dafit"),
                 commonModels = "Aolon Curve, GTR, Tetra, Navi & many Aolon watches",
+                category = CompanionDeviceCategory.SMARTWATCH,
                 healthConnectSteps = listOf(
-                    "Open Da Fit and tap the Profile tab (bottom right).",
-                    "Tap Third-Party Integration (or Google Fit / Health Connect) and turn syncing ON.",
-                    "If Da Fit syncs to Google Fit, open Google Fit → Profile → Settings and turn on Sync Fit with Health Connect."
+                    "Open Da Fit → Profile (bottom right) → Third-Party Integration (or Google Fit / Health Connect) and turn syncing ON.",
+                    "Open phone Health Connect → App permissions → Da Fit (and Google Fit) and make sure Oxygen saturation (SpO2), Heart rate, and Blood pressure write permissions are ON.",
+                    "Take a fresh SpO2 check in Da Fit and pull down to refresh, then tap Sync device vitals now in Renoko. If Da Fit does not export SpO2, use the Bluetooth tab's Measure SpO2 button."
                 ),
                 watchNotificationSteps = listOf(
                     "Open Da Fit and tap the Watch tab (bottom center).",
@@ -168,11 +315,12 @@ class HealthConnectManager(private val context: Context) {
                 id = "fitcloudpro",
                 displayName = "FitCloudPro",
                 packageNames = listOf("com.topstep.fitcloudpro"),
-                commonModels = "Aolon FitCloud & RT/GT series watches",
+                commonModels = "Aolon FitCloud, Colmi & RT/GT series watches",
+                category = CompanionDeviceCategory.SMARTWATCH,
                 healthConnectSteps = listOf(
                     "Open FitCloudPro and tap the Me tab.",
                     "Tap Third-Party Access / Data Sharing and link Google Fit or Health Connect.",
-                    "Return to Renoko and tap Sync watch vitals now."
+                    "Return to Renoko and tap Sync device vitals now."
                 ),
                 watchNotificationSteps = listOf(
                     "Open FitCloudPro and tap the Device tab.",
@@ -184,7 +332,8 @@ class HealthConnectManager(private val context: Context) {
                 id = "gloryfit",
                 displayName = "GloryFit",
                 packageNames = listOf("com.yc.gloryfit"),
-                commonModels = "Aolon & slim AMOLED fitness watches",
+                commonModels = "Aolon, Haylou & slim AMOLED fitness watches",
+                category = CompanionDeviceCategory.SMARTWATCH,
                 healthConnectSteps = listOf(
                     "Open GloryFit and go to Profile (Me).",
                     "Tap Third-Party Services → Google Fit and allow access.",
@@ -200,11 +349,12 @@ class HealthConnectManager(private val context: Context) {
                 id = "aolon_veryfit",
                 displayName = "Aolon App / VeryFit",
                 packageNames = listOf("com.aolon.app", "com.aolon.fit", "com.veryfit.multi"),
-                commonModels = "Newer official Aolon & VeryFit watches",
+                commonModels = "Official Aolon & VeryFit watches",
+                category = CompanionDeviceCategory.SMARTWATCH,
                 healthConnectSteps = listOf(
                     "Open the Aolon or VeryFit app → My / Settings.",
                     "Open Data Sharing / Third-Party Apps and connect Health Connect or Google Fit.",
-                    "Return to Renoko and tap Sync watch vitals now."
+                    "Return to Renoko and tap Sync device vitals now."
                 ),
                 watchNotificationSteps = listOf(
                     "Open the Aolon or VeryFit app → Device → Message Notifications.",
@@ -216,9 +366,10 @@ class HealthConnectManager(private val context: Context) {
                 displayName = "H Band / RDFit",
                 packageNames = listOf("com.veepoo.hband", "com.rd.fit"),
                 commonModels = "Blood-pressure & SpO2 budget smartwatches",
+                category = CompanionDeviceCategory.SMARTWATCH,
                 healthConnectSteps = listOf(
                     "Open H Band or RDFit → Mine / Settings → Third-Party / Google Fit.",
-                    "Turn on Google Fit or Health Connect sync, then tap Sync watch vitals now in Renoko."
+                    "Turn on Google Fit or Health Connect sync, then tap Sync device vitals now in Renoko."
                 ),
                 watchNotificationSteps = listOf(
                     "Open H Band or RDFit → Device → Message Push / App Alerts.",
@@ -229,14 +380,15 @@ class HealthConnectManager(private val context: Context) {
                 id = "google_fit",
                 displayName = "Google Fit (Bridge)",
                 packageNames = listOf("com.google.android.apps.fitness"),
-                commonModels = "Bridges older watch apps into Android Health Connect",
+                commonModels = "Bridges older watches, cuffs & scales into Health Connect",
+                category = CompanionDeviceCategory.SMARTWATCH,
                 healthConnectSteps = listOf(
                     "Open Google Fit → Profile → Settings (gear icon).",
                     "Turn ON Sync Fit with Health Connect and allow Heart rate, Blood pressure, SpO2, and Weight.",
-                    "Return to Renoko and tap Sync watch vitals now."
+                    "Return to Renoko and tap Sync device vitals now."
                 ),
                 watchNotificationSteps = listOf(
-                    "Enable Renoko under App Notifications inside your watch's pairing app (such as Da Fit, FitCloudPro, or GloryFit)."
+                    "Enable Renoko under App Notifications inside your watch's pairing app (such as Galaxy Wearable, Fitbit, Garmin, Mi Fitness, or Da Fit)."
                 )
             )
         )
@@ -277,13 +429,31 @@ class HealthConnectManager(private val context: Context) {
                 "google.android.apps.fitness" in pkg -> "Google Fit"
                 "withings" in pkg -> "Withings"
                 "omron" in pkg -> "OMRON Connect"
+                "beurer" in pkg -> "Beurer HealthManager"
+                "microlife" in pkg -> "Microlife Connected Health"
+                "yuwell" in pkg -> "Yuwell Health"
+                "rossmax" in pkg -> "Rossmax Healthstyle"
+                "ihealth" in pkg -> "iHealth"
+                "qardio" in pkg -> "Qardio"
                 "huawei" in pkg -> "Huawei Health"
-                "xiaomi" in pkg || "zepp" in pkg || "mi.health" in pkg -> "Mi Fitness / Zepp"
+                "xiaomi" in pkg || "zepp" in pkg || "mi.health" in pkg || "huami" in pkg -> "Mi Fitness / Zepp"
                 "polar" in pkg -> "Polar Flow"
                 "oura" in pkg -> "Oura"
                 "whoop" in pkg -> "WHOOP"
-                else -> "Smartwatch (Health Connect)"
+                else -> "Health device (Health Connect)"
             }
+        }
+
+        /**
+         * Normalizes OxygenSaturationRecord percentage values.
+         * Standard Health Connect values are 0..100 (e.g. 98.0), while occasional companion apps
+         * write a fractional ratio (e.g. 0.98). Safely converts 0.5..1.0 -> 50..100%.
+         */
+        internal fun normalizeSpO2Percentage(raw: Double): Double? {
+            if (!raw.isFinite()) return null
+            val scaled = if (raw in 0.5..1.0) raw * 100.0 else raw
+            val pct = round(scaled * 10.0) / 10.0
+            return pct.takeIf { it in 50.0..100.0 }
         }
     }
 
@@ -317,7 +487,7 @@ class HealthConnectManager(private val context: Context) {
         HealthConnectStatus(availability = availability, grantedPermissions = granted)
     }
 
-    suspend fun readRecentVitals(daysBack: Long = 14L): Result<List<SyncedDeviceVital>> = withContext(Dispatchers.IO) {
+    suspend fun readRecentVitals(daysBack: Long = 30L): Result<List<SyncedDeviceVital>> = withContext(Dispatchers.IO) {
         try {
             val availability = checkAvailabilitySync()
             if (availability != HealthConnectAvailability.AVAILABLE) {
@@ -341,21 +511,37 @@ class HealthConnectManager(private val context: Context) {
             val range = TimeRangeFilter.between(startTime, endTime)
 
             val allReadings = mutableListOf<SyncedDeviceVital>()
+            var firstError: Exception? = null
+
+            suspend fun safeRead(label: String, block: suspend () -> List<SyncedDeviceVital>) {
+                try {
+                    allReadings += block()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(HC_TAG, "Skipping $label read due to error: ${e.message}", e)
+                    if (firstError == null) firstError = e
+                }
+            }
 
             if (HealthPermission.getReadPermission(HeartRateRecord::class) in granted) {
-                allReadings += readHeartRates(client, range)
+                safeRead("heart-rate") { readHeartRates(client, range) }
             }
             if (HealthPermission.getReadPermission(BloodPressureRecord::class) in granted) {
-                allReadings += readBloodPressures(client, range)
+                safeRead("blood-pressure") { readBloodPressures(client, range) }
             }
             if (HealthPermission.getReadPermission(OxygenSaturationRecord::class) in granted) {
-                allReadings += readOxygenSaturations(client, range)
+                safeRead("blood-oxygen") { readOxygenSaturations(client, range) }
             }
             if (HealthPermission.getReadPermission(BloodGlucoseRecord::class) in granted) {
-                allReadings += readBloodGlucoses(client, range)
+                safeRead("blood-sugar") { readBloodGlucoses(client, range) }
             }
             if (HealthPermission.getReadPermission(WeightRecord::class) in granted) {
-                allReadings += readWeights(client, range)
+                safeRead("weight") { readWeights(client, range) }
+            }
+
+            if (allReadings.isEmpty() && firstError != null) {
+                return@withContext Result.failure(firstError!!)
             }
 
             val sorted = allReadings.sortedByDescending { it.measuredAtEpochMs }
@@ -460,8 +646,8 @@ class HealthConnectManager(private val context: Context) {
         val records = readAllPages(client, OxygenSaturationRecord::class, range)
         val bucketed = LinkedHashMap<Long, SyncedDeviceVital>()
         records.forEach { rec ->
-            val pct = round(rec.percentage.value * 10.0) / 10.0
-            if (pct in 50.0..100.0) {
+            val pct = normalizeSpO2Percentage(rec.percentage.value)
+            if (pct != null) {
                 val epochMs = rec.time.toEpochMilli()
                 val bucketSec = (epochMs / 1000L / 1800L) * 1800L
                 val existing = bucketed[bucketSec]

@@ -1,10 +1,17 @@
 package com.renoko.app
 
 import android.content.Context
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasScrollAction
@@ -24,6 +31,7 @@ import com.renoko.app.data.AppLanguage
 import com.renoko.app.data.AppReleaseInfo
 import com.renoko.app.data.AppUpdateUiState
 import com.renoko.app.data.AppearanceMode
+import com.renoko.app.data.AppointmentRecord
 import com.renoko.app.data.DoseStatus
 import com.renoko.app.data.EmergencyInfo
 import com.renoko.app.data.HealthConnectAvailability
@@ -39,12 +47,14 @@ import com.renoko.app.data.VitalRecord
 import com.renoko.app.data.stringsFor
 import android.app.NotificationManager
 import android.media.AudioAttributes
+import com.renoko.app.data.BleDeviceCategory
+import com.renoko.app.data.BleMeasurementType
 import com.renoko.app.data.BleWatchConnectionStatus
 import com.renoko.app.data.BleWatchUiState
 import com.renoko.app.data.DiscoveredBleWatch
 import com.renoko.app.notifications.REMINDER_VIBRATION_PATTERN
 import com.renoko.app.notifications.RenokoReminderScheduler
-import com.renoko.app.ui.components.ConnectedDevicesSheet
+import com.renoko.app.ui.components.RenokoSegmentedControl
 import com.renoko.app.ui.components.buildClinicsMapsIntents
 import com.renoko.app.ui.screens.AskScreen
 import com.renoko.app.ui.screens.HelpScreen
@@ -630,6 +640,8 @@ class RenokoUiCujRobolectricTest {
 
         composeRule.onNodeWithTag("notifications_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("notifications_status_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("notifications_test_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("notifications_test_checkup_button").assertDoesNotExist()
         composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("notifications_ringtone_row"))
         composeRule.onNodeWithTag("notifications_ringtone_row").assertIsDisplayed()
         composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("notifications_vibrate_switch"))
@@ -678,8 +690,9 @@ class RenokoUiCujRobolectricTest {
     }
 
     @Test
-    fun `smartwatch hub supports Aolon setup guide live Bluetooth heart rate and watch reminders`() {
-        var savedLiveHr = false
+    fun `smartwatch hub supports Aolon setup guide live Bluetooth heart rate SpO2 and watch reminders`() {
+        var savedLiveVitals = false
+        var triggeredType: BleMeasurementType? = null
         val liveBleState = BleWatchUiState(
             bleSupported = true,
             bluetoothEnabled = true,
@@ -696,7 +709,13 @@ class RenokoUiCujRobolectricTest {
             connectedWatchName = "Aolon Curve",
             connectedWatchAddress = "AA:BB:CC:DD:EE:01",
             liveHeartRateBpm = 78,
-            batteryPercent = 86
+            liveSpO2Percent = 98.0,
+            batteryPercent = 86,
+            supportsHeartRate = true,
+            supportsSpO2 = true,
+            supportsBloodPressure = true,
+            supportsCrrepaControl = true,
+            detectedProtocolLabel = "Aolon / Da Fit BLE"
         )
 
         composeRule.setContent {
@@ -710,11 +729,15 @@ class RenokoUiCujRobolectricTest {
                         smartwatchState = SmartwatchSyncUiState(
                             status = HealthConnectStatus(
                                 availability = HealthConnectAvailability.AVAILABLE,
-                                grantedPermissions = emptySet()
-                            )
+                                grantedPermissions = HealthConnectManager.REQUIRED_PERMISSIONS
+                            ),
+                            lastSyncedAtMs = System.currentTimeMillis(),
+                            lastSyncedCountsByType = mapOf("heart-rate" to 4),
+                            missingVitalsHint = "No SpO2 (blood oxygen) readings were found in Health Connect."
                         ),
                         bleWatchState = liveBleState,
-                        onSaveLiveBleHeartRate = { savedLiveHr = true },
+                        onSaveLiveBleHeartRate = { savedLiveVitals = true },
+                        onTriggerBleMeasurement = { triggeredType = it },
                         onAskRenoko = {},
                         onAddBloodPressure = { _, _, _, _ -> },
                         onAddSingleVital = { _, _, _, _ -> }
@@ -724,29 +747,245 @@ class RenokoUiCujRobolectricTest {
         }
         composeRule.waitForIdle()
 
-        // Live BLE heart-rate card appears directly on VitalsScreen when connected
+        // Live BLE card displays HR + SpO2 + Aolon Measure SpO2 trigger directly on VitalsScreen
         composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("ble_live_hr_card"))
         composeRule.onNodeWithTag("ble_live_bpm_value").assertIsDisplayed()
+        composeRule.onNodeWithTag("ble_live_spo2_value").assertIsDisplayed()
+        composeRule.onNodeWithTag("ble_measure_spo2_button").performClick()
+        composeRule.waitForIdle()
+        assertEquals(BleMeasurementType.SPO2, triggeredType)
+
         composeRule.onNodeWithTag("ble_save_hr_button").performClick()
         composeRule.waitForIdle()
-        assertTrue(savedLiveHr)
+        assertTrue(savedLiveVitals)
 
-        // Open smartwatch hub sheet and verify Aolon setup guide + Bluetooth + Watch alerts tabs
+        // Open smartwatch hub sheet and verify Aolon setup guide + missing SpO2 hint + Bluetooth + Watch alerts tabs
         composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("vitals_connect_watch_row"))
         composeRule.onNodeWithTag("vitals_connect_watch_row").performClick()
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("smartwatch_hub_tabs").assertIsDisplayed()
         composeRule.onNodeWithTag("aolon_companion_guide_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("hc_missing_spo2_hint").performScrollTo().assertIsDisplayed()
 
         composeRule.onNodeWithText("Bluetooth").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("watch_bluetooth_tab_content").assertIsDisplayed()
-        composeRule.onNodeWithTag("ble_scan_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("ble_scan_button").performScrollTo().assertIsDisplayed()
 
         composeRule.onNodeWithText("Watch alerts").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("watch_reminders_tab_content").assertIsDisplayed()
-        composeRule.onNodeWithTag("watch_test_reminder_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("watch_reminders_guide_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("watch_test_reminder_button").assertDoesNotExist()
+    }
+
+    @Test
+    fun `meds screen shows completed prescriptions and separates past checkups with clear all`() {
+        var markedCompletedId: String? = null
+        var clearedPast = false
+        var selectedSegment by mutableStateOf(0)
+
+        val pastDate = Date(System.currentTimeMillis() - 48L * 60L * 60L * 1000L)
+        val uiState = sampleUiState().copy(
+            medicines = listOf(
+                MedicineRecord(
+                    id = "m_active",
+                    name = "Metformin",
+                    strength = "500 mg",
+                    amount = "1 tablet",
+                    times = listOf("08:00"),
+                    pillsLeft = 14
+                ),
+                MedicineRecord(
+                    id = "m_done",
+                    name = "Amlodipine",
+                    strength = "5 mg",
+                    amount = "1 tablet",
+                    times = listOf("08:00"),
+                    pillsLeft = 0,
+                    remindersOn = false
+                )
+            ),
+            appointments = listOf(
+                AppointmentRecord(
+                    id = "appt_old",
+                    doctor = "Dr. Santos",
+                    reason = "Blood pressure follow-up",
+                    startsAt = Timestamp(pastDate),
+                    reminder = "1d"
+                )
+            )
+        )
+
+        composeRule.setContent {
+            CompositionLocalProvider(
+                LocalAppLanguage provides AppLanguage.EN,
+                LocalAppStrings provides stringsFor(AppLanguage.EN)
+            ) {
+                RenokoTheme(appearanceMode = AppearanceMode.LIGHT) {
+                    MedsScreen(
+                        uiState = uiState,
+                        selectedSegment = selectedSegment,
+                        onSegmentSelected = { selectedSegment = it },
+                        onOpenScanPrescription = {},
+                        onAskRenoko = { _, _ -> },
+                        onAddMedicine = { _, _, _, _, _, _, _, _, _ -> },
+                        onToggleReminders = { _, _ -> },
+                        onDeleteMedicine = {},
+                        onAddAppointment = { _, _, _, _, _, _ -> },
+                        onDeleteAppointment = {},
+                        onMarkMedicineCompleted = { markedCompletedId = it },
+                        onClearPastAppointments = { clearedPast = true }
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Completed Amlodipine appears in Completed prescriptions section with Completed badge
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("completed_medicines_section"))
+        composeRule.onNodeWithTag("completed_medicines_section").assertIsDisplayed()
+        composeRule.onNodeWithTag("medicine_card_m_done").assertIsDisplayed()
+        composeRule.onNodeWithTag("medicine_completed_badge_m_done", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText("All prescribed doses consumed", useUnmergedTree = true).assertIsDisplayed()
+
+        // Active medicine detail dialog exposes "Mark prescription completed"
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("medicine_card_m_active"))
+        composeRule.onNodeWithTag("medicine_card_m_active").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("mark_med_completed_m_active").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals("m_active", markedCompletedId)
+
+        // Switch to Check-ups segment: passed check-up is NOT shown as upcoming; shows "No upcoming check-ups" + Past check-ups with Clear all
+        composeRule.runOnIdle { selectedSegment = 1 }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("No upcoming check-ups").assertIsDisplayed()
+        composeRule.onNodeWithText("Check-up today").assertDoesNotExist()
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("past_checkups_section"))
+        composeRule.onNodeWithTag("past_checkups_section").assertIsDisplayed()
+        composeRule.onNodeWithTag("clear_past_checkups_button").performClick()
+        composeRule.waitForIdle()
+        assertTrue(clearedPast)
+    }
+
+    @Test
+    fun `segmented control keeps equal height and full visibility on narrow phone with large font`() {
+        var selected by mutableIntStateOf(0)
+
+        composeRule.setContent {
+            val baseDensity = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(baseDensity.density, fontScale = 1.25f)
+            ) {
+                RenokoTheme(appearanceMode = AppearanceMode.LIGHT) {
+                    Box(modifier = Modifier.width(320.dp)) {
+                        RenokoSegmentedControl(
+                            options = listOf("Health Connect", "Bluetooth", "Watch alerts"),
+                            selectedIndex = selected,
+                            onSelect = { selected = it },
+                            testTagPrefix = "narrow_watch_tab"
+                        )
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        val tab0 = composeRule.onNodeWithTag("narrow_watch_tab_0").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val tab1 = composeRule.onNodeWithTag("narrow_watch_tab_1").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val tab2 = composeRule.onNodeWithTag("narrow_watch_tab_2").assertIsDisplayed().getUnclippedBoundsInRoot()
+
+        assertEquals(tab0.top, tab1.top)
+        assertEquals(tab0.bottom, tab1.bottom)
+        assertEquals(tab0.top, tab2.top)
+        assertEquals(tab0.bottom, tab2.bottom)
+
+        composeRule.onNodeWithTag("narrow_watch_tab_1").performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, selected)
+    }
+
+    @Test
+    fun `smartwatches and devices hub supports Bluetooth BP cuffs and multi-brand watches`() {
+        val cuffBleState = BleWatchUiState(
+            bleSupported = true,
+            bluetoothEnabled = true,
+            discoveredWatches = listOf(
+                DiscoveredBleWatch(
+                    name = "OMRON HEM-7156T",
+                    address = "11:22:33:44:55:66",
+                    rssi = -52,
+                    isBonded = true,
+                    advertisesBloodPressure = true,
+                    category = BleDeviceCategory.BP_CUFF
+                ),
+                DiscoveredBleWatch(
+                    name = "Galaxy Watch6",
+                    address = "AA:11:22:33:44:55",
+                    rssi = -60,
+                    isBonded = true,
+                    advertisesHeartRate = true,
+                    category = BleDeviceCategory.SMARTWATCH
+                )
+            ),
+            connectionStatus = BleWatchConnectionStatus.CONNECTED_LIVE_HR,
+            connectedWatchName = "OMRON HEM-7156T",
+            connectedWatchAddress = "11:22:33:44:55:66",
+            connectedDeviceCategory = BleDeviceCategory.BP_CUFF,
+            liveBpSystolic = 122,
+            liveBpDiastolic = 78,
+            liveHeartRateBpm = 71,
+            supportsBloodPressure = true,
+            detectedProtocolLabel = "Bluetooth BP Cuff"
+        )
+
+        composeRule.setContent {
+            CompositionLocalProvider(
+                LocalAppLanguage provides AppLanguage.EN,
+                LocalAppStrings provides stringsFor(AppLanguage.EN)
+            ) {
+                RenokoTheme(appearanceMode = AppearanceMode.LIGHT) {
+                    VitalsScreen(
+                        uiState = sampleUiState(),
+                        smartwatchState = SmartwatchSyncUiState(
+                            status = HealthConnectStatus(
+                                availability = HealthConnectAvailability.AVAILABLE,
+                                grantedPermissions = HealthConnectManager.REQUIRED_PERMISSIONS
+                            )
+                        ),
+                        bleWatchState = cuffBleState,
+                        onAskRenoko = {},
+                        onAddBloodPressure = { _, _, _, _ -> },
+                        onAddSingleVital = { _, _, _, _ -> }
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Live BP cuff card renders 122/78 prominently on VitalsScreen
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("ble_live_hr_card"))
+        composeRule.onNodeWithTag("ble_live_bp_value").assertIsDisplayed()
+        composeRule.onNodeWithText("122/78").assertIsDisplayed()
+
+        // Open Smartwatches & devices hub -> expand setup guides -> filter to BP cuffs -> OMRON Connect visible
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("vitals_connect_watch_row"))
+        composeRule.onNodeWithTag("vitals_connect_watch_row").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("BP cuffs & smartwatch setup guides").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("guide_filter_cuffs").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("OMRON Connect").performScrollTo().assertIsDisplayed()
+
+        // Bluetooth tab shows both the OMRON BP cuff and Galaxy Watch6
+        composeRule.onNodeWithText("Bluetooth").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("ble_device_row_11:22:33:44:55:66").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("ble_device_row_AA:11:22:33:44:55").performScrollTo().assertIsDisplayed()
     }
 }

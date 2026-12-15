@@ -97,6 +97,51 @@ data class MedicineRecord(
             formattedTimes.takeIf { it.isNotBlank() }
         ).joinToString(" • ")
     }
+
+    /** Parses the leading numeric dose quantity from amount (e.g. "2 tablets" -> 2, default 1). */
+    fun doseUnitCount(): Int {
+        val match = Regex("^\\s*(\\d+)").find(amount) ?: return 1
+        return (match.groupValues[1].toIntOrNull() ?: 1).coerceIn(1, 20)
+    }
+
+    /**
+     * Returns true when the user has already finished the doctor-prescribed course:
+     * - pillsLeft reached 0, OR
+     * - prescribed endDate is before today, OR
+     * - today is the final day (endDate == today) and every scheduled dose for today is already marked "taken".
+     */
+    fun isCourseCompleted(
+        doseRecords: List<DoseRecord> = emptyList(),
+        today: LocalDate = LocalDate.now()
+    ): Boolean {
+        if (pillsLeft != null && pillsLeft <= 0) return true
+        val end = endDate?.trim().orEmpty()
+        if (end.isNotEmpty()) {
+            val todayStr = today.toString()
+            if (end < todayStr) return true
+            if (end == todayStr && times.isNotEmpty()) {
+                val takenTimesToday = doseRecords
+                    .asSequence()
+                    .filter { it.medicineId == id && it.date == todayStr && it.state == "taken" }
+                    .map { it.time }
+                    .toSet()
+                if (times.all { it in takenTimesToday }) return true
+            }
+        }
+        return false
+    }
+
+    fun completionReason(
+        doseRecords: List<DoseRecord> = emptyList(),
+        today: LocalDate = LocalDate.now()
+    ): String? {
+        if (!isCourseCompleted(doseRecords, today)) return null
+        return when {
+            pillsLeft != null && pillsLeft <= 0 -> "All prescribed doses consumed"
+            !endDate.isNullOrBlank() -> "Prescribed course completed"
+            else -> "Prescription completed"
+        }
+    }
 }
 
 @Keep
@@ -124,7 +169,12 @@ data class AppointmentRecord(
     val reminder: String = "1d",
     val createdAt: Timestamp? = null,
     val updatedAt: Timestamp? = null
-)
+) {
+    fun isPast(nowMillis: Long = System.currentTimeMillis()): Boolean {
+        val time = startsAt?.toDate()?.time ?: return false
+        return time <= nowMillis
+    }
+}
 
 @Keep
 @IgnoreExtraProperties
@@ -215,9 +265,14 @@ object DoseScheduler {
         for (med in medicines) {
             if (med.startDate.isNotBlank() && med.startDate > todayKey) continue
             if (!med.endDate.isNullOrBlank() && med.endDate < todayKey) continue
+            val depleted = med.pillsLeft != null && med.pillsLeft <= 0
             for (time in med.times.sorted()) {
                 val id = doseId(med.id, todayKey, time)
-                raw.add(Triple(med, time, recordById[id]))
+                val existingRecord = recordById[id]
+                // Once all prescribed pills are consumed, keep doses already taken today in today's log
+                // but do not show open/upcoming doses to take.
+                if (depleted && existingRecord?.state != "taken") continue
+                raw.add(Triple(med, time, existingRecord))
             }
         }
 

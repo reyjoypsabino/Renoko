@@ -60,6 +60,7 @@ import com.renoko.app.ui.components.RenokoListRow
 import com.renoko.app.ui.components.RenokoSparkline
 import com.renoko.app.ui.components.WeekSummarySheet
 import com.renoko.app.ui.components.shareDoctorSummary
+import com.renoko.app.data.BleMeasurementType
 import com.renoko.app.data.BleWatchConnectionStatus
 import com.renoko.app.data.BleWatchUiState
 import com.renoko.app.data.DiscoveredBleWatch
@@ -103,6 +104,8 @@ fun VitalsScreen(
     onConnectBleWatch: (DiscoveredBleWatch) -> Unit = {},
     onDisconnectBleWatch: () -> Unit = {},
     onSaveLiveBleHeartRate: () -> Unit = {},
+    onTriggerBleMeasurement: (BleMeasurementType) -> Unit = {},
+    onStopBleMeasurement: () -> Unit = {},
     onAskRenoko: (prompt: String) -> Unit,
     onAddBloodPressure: (systolic: Int, diastolic: Int, pulse: Int?, onDone: () -> Unit) -> Unit,
     onAddSingleVital: (type: String, value: Double, unit: String, onDone: () -> Unit) -> Unit
@@ -208,9 +211,9 @@ fun VitalsScreen(
                 RenokoListRow(
                     icon = RenokoIcons.Watch,
                     title = if (smartwatchState.hasAnyPermission || bleWatchState.connectionStatus != BleWatchConnectionStatus.IDLE) {
-                        "Smartwatch & Health Connect"
+                        "Watches, BP cuffs & devices"
                     } else {
-                        "Connect a watch or health app"
+                        "Connect a watch, BP cuff or device"
                     },
                     subtitle = smartwatchSummarySubtitle(smartwatchState, bleWatchState),
                     showDivider = smartwatchState.hasAnyPermission,
@@ -220,10 +223,10 @@ fun VitalsScreen(
                 if (smartwatchState.hasAnyPermission) {
                     RenokoListRow(
                         icon = RenokoIcons.Refresh,
-                        title = if (smartwatchState.isSyncing) "Syncing watch vitals..." else "Sync watch vitals now",
+                        title = if (smartwatchState.isSyncing) "Syncing device vitals..." else "Sync device vitals now",
                         subtitle = smartwatchState.lastSyncMessage
                             ?: smartwatchState.syncError
-                            ?: "Fetch latest readings from Health Connect",
+                            ?: "Fetch latest watch & BP cuff readings from Health Connect",
                         showDivider = false,
                         onClick = { if (!smartwatchState.isSyncing) onSyncSmartwatchVitals() },
                         modifier = Modifier.testTag("vitals_quick_sync_watch_row")
@@ -238,7 +241,10 @@ fun VitalsScreen(
                     bleState = bleWatchState,
                     onSaveReading = onSaveLiveBleHeartRate,
                     onDisconnect = onDisconnectBleWatch,
-                    onSwitchToHealthConnect = { showDevicesInfo = true }
+                    onSwitchToHealthConnect = { showDevicesInfo = true },
+                    onTriggerMeasurement = onTriggerBleMeasurement,
+                    onStopMeasurement = onStopBleMeasurement,
+                    onQuickLogSpO2 = { addDialogType = "blood-oxygen" }
                 )
             }
         }
@@ -361,7 +367,13 @@ fun VitalsScreen(
             onStopBleScan = onStopBleScan,
             onConnectBleWatch = onConnectBleWatch,
             onDisconnectBleWatch = onDisconnectBleWatch,
-            onSaveLiveBleHeartRate = onSaveLiveBleHeartRate
+            onSaveLiveBleHeartRate = onSaveLiveBleHeartRate,
+            onTriggerBleMeasurement = onTriggerBleMeasurement,
+            onStopBleMeasurement = onStopBleMeasurement,
+            onQuickLogSpO2 = {
+                showDevicesInfo = false
+                addDialogType = "blood-oxygen"
+            }
         )
     }
 

@@ -44,13 +44,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.renoko.app.data.BleDeviceCategory
+import com.renoko.app.data.BleMeasurementType
 import com.renoko.app.data.BleWatchConnectionStatus
 import com.renoko.app.data.BleWatchManager
 import com.renoko.app.data.BleWatchUiState
+import com.renoko.app.data.CompanionDeviceCategory
 import com.renoko.app.data.DiscoveredBleWatch
 import com.renoko.app.data.HealthConnectManager
 import com.renoko.app.data.InstalledCompanionApp
-import com.renoko.app.notifications.KIND_MEDICINE
 import com.renoko.app.notifications.RenokoReminderScheduler
 import com.renoko.app.ui.theme.LocalRenokoColors
 
@@ -65,14 +67,28 @@ internal fun AolonCompanionGuideCard(
     val cs = MaterialTheme.colorScheme
     val ext = LocalRenokoColors.current
 
-    val guides = HealthConnectManager.WATCH_COMPANION_GUIDES
-    val defaultGuideId = installedApps.firstOrNull()?.guide?.id ?: guides.first().id
-    var selectedGuideId by remember(defaultGuideId) { mutableStateOf(defaultGuideId) }
+    val allGuides = remember(forNotifications) {
+        if (forNotifications) {
+            HealthConnectManager.WATCH_COMPANION_GUIDES.filter { it.category == CompanionDeviceCategory.SMARTWATCH }
+        } else {
+            HealthConnectManager.WATCH_COMPANION_GUIDES
+        }
+    }
+    var categoryFilter by remember { mutableStateOf<CompanionDeviceCategory?>(null) }
+    val visibleGuides = remember(allGuides, categoryFilter) {
+        if (categoryFilter == null) allGuides else allGuides.filter { it.category == categoryFilter }
+    }
+    val defaultGuideId = installedApps.firstOrNull { app -> visibleGuides.any { it.id == app.guide.id } }?.guide?.id
+        ?: visibleGuides.firstOrNull()?.id
+        ?: HealthConnectManager.WATCH_COMPANION_GUIDES.first().id
+    var selectedGuideId by remember(defaultGuideId, categoryFilter) { mutableStateOf(defaultGuideId) }
     var expanded by remember(installedApps, forNotifications) {
         mutableStateOf(forNotifications || installedApps.isNotEmpty())
     }
 
-    val selectedGuide = guides.firstOrNull { it.id == selectedGuideId } ?: guides.first()
+    val selectedGuide = visibleGuides.firstOrNull { it.id == selectedGuideId }
+        ?: visibleGuides.firstOrNull()
+        ?: HealthConnectManager.WATCH_COMPANION_GUIDES.first()
     val installedMatch = installedApps.firstOrNull { it.guide.id == selectedGuide.id }
     val steps = if (forNotifications) selectedGuide.watchNotificationSteps else selectedGuide.healthConnectSteps
 
@@ -98,9 +114,9 @@ internal fun AolonCompanionGuideCard(
                 ) {
                     Text(
                         text = if (forNotifications) {
-                            "Enable Renoko on your watch"
+                            "Enable Renoko on your smartwatch"
                         } else {
-                            "Aolon & budget watch setup"
+                            "BP cuffs & smartwatch setup guides"
                         },
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
@@ -109,8 +125,10 @@ internal fun AolonCompanionGuideCard(
                     Text(
                         text = if (installedApps.isNotEmpty()) {
                             "Detected on your phone: ${installedApps.joinToString { it.guide.displayName }}"
+                        } else if (forNotifications) {
+                            "Galaxy Watch, Pixel Watch, Fitbit, Garmin, Xiaomi, Huawei & Aolon"
                         } else {
-                            "Works with Da Fit, FitCloudPro, GloryFit, Aolon App & VeryFit"
+                            "OMRON, Withings & Beurer cuffs · Samsung, Fitbit, Garmin, Xiaomi, Huawei & Aolon"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = if (installedApps.isNotEmpty()) ext.success else cs.onSurfaceVariant
@@ -126,11 +144,37 @@ internal fun AolonCompanionGuideCard(
 
             AnimatedVisibility(visible = expanded) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (!forNotifications) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            FilterChip(
+                                selected = categoryFilter == null,
+                                onClick = { categoryFilter = null },
+                                label = { Text("All devices") },
+                                modifier = Modifier.testTag("guide_filter_all")
+                            )
+                            FilterChip(
+                                selected = categoryFilter == CompanionDeviceCategory.BP_CUFF,
+                                onClick = { categoryFilter = CompanionDeviceCategory.BP_CUFF },
+                                label = { Text("BP cuffs") },
+                                modifier = Modifier.testTag("guide_filter_cuffs")
+                            )
+                            FilterChip(
+                                selected = categoryFilter == CompanionDeviceCategory.SMARTWATCH,
+                                onClick = { categoryFilter = CompanionDeviceCategory.SMARTWATCH },
+                                label = { Text("Smartwatches") },
+                                modifier = Modifier.testTag("guide_filter_watches")
+                            )
+                        }
+                    }
+
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        guides.forEach { guide ->
+                        visibleGuides.forEach { guide ->
                             val isInstalled = installedApps.any { it.guide.id == guide.id }
                             FilterChip(
                                 selected = guide.id == selectedGuide.id,
@@ -203,7 +247,10 @@ internal fun BluetoothWatchTabContent(
     onConnectWatch: (DiscoveredBleWatch) -> Unit,
     onDisconnectWatch: () -> Unit,
     onSaveLiveHeartRate: () -> Unit,
-    onSwitchToHealthConnect: () -> Unit
+    onSwitchToHealthConnect: () -> Unit,
+    onTriggerMeasurement: (BleMeasurementType) -> Unit = {},
+    onStopMeasurement: () -> Unit = {},
+    onQuickLogSpO2: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
@@ -234,7 +281,10 @@ internal fun BluetoothWatchTabContent(
                 bleState = bleState,
                 onSaveReading = onSaveLiveHeartRate,
                 onDisconnect = onDisconnectWatch,
-                onSwitchToHealthConnect = onSwitchToHealthConnect
+                onSwitchToHealthConnect = onSwitchToHealthConnect,
+                onTriggerMeasurement = onTriggerMeasurement,
+                onStopMeasurement = onStopMeasurement,
+                onQuickLogSpO2 = onQuickLogSpO2
             )
         }
 
@@ -270,7 +320,7 @@ internal fun BluetoothWatchTabContent(
             )
         } else {
             RenokoButton(
-                label = if (bleState.isScanning) "Stop scanning" else "Scan for smartwatches",
+                label = if (bleState.isScanning) "Stop scanning" else "Scan for watches, BP cuffs & devices",
                 icon = if (bleState.isScanning) RenokoIcons.Stop else RenokoIcons.Refresh,
                 variant = if (bleState.isScanning) RenokoButtonStyle.OUTLINED else RenokoButtonStyle.PRIMARY,
                 block = true,
@@ -303,7 +353,7 @@ internal fun BluetoothWatchTabContent(
                 )
                 Spacer(Modifier.size(10.dp))
                 Text(
-                    text = "Looking for nearby & paired watches...",
+                    text = "Looking for nearby & paired watches, BP cuffs & sensors...",
                     style = MaterialTheme.typography.bodyMedium,
                     color = cs.onSurfaceVariant
                 )
@@ -323,17 +373,25 @@ internal fun BluetoothWatchTabContent(
                     bleState.discoveredWatches.forEachIndexed { idx, watch ->
                         val isConnected = bleState.connectedWatchAddress == watch.address &&
                             bleState.connectionStatus != BleWatchConnectionStatus.IDLE
+                        val deviceIcon = when (watch.category) {
+                            BleDeviceCategory.BP_CUFF -> RenokoIcons.Heart
+                            BleDeviceCategory.PULSE_OXIMETER -> RenokoIcons.Pulse
+                            BleDeviceCategory.WEIGHT_SCALE -> RenokoIcons.Scale
+                            BleDeviceCategory.GLUCOMETER -> RenokoIcons.Drop
+                            else -> RenokoIcons.Watch
+                        }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable(enabled = !isConnected) { onConnectWatch(watch) }
                                 .defaultMinSize(minHeight = 56.dp)
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                                .padding(horizontal = 16.dp, vertical = 10.dp)
+                                .testTag("ble_device_row_${watch.address}"),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Icon(
-                                imageVector = RenokoIcons.Watch,
+                                imageVector = deviceIcon,
                                 contentDescription = null,
                                 tint = if (isConnected) cs.primary else cs.onSurfaceVariant,
                                 modifier = Modifier.size(20.dp)
@@ -349,7 +407,18 @@ internal fun BluetoothWatchTabContent(
                                     color = cs.onSurface
                                 )
                                 val badgeParts = buildList {
-                                    if (watch.advertisesHeartRate) add("Heart-rate sensor")
+                                    if (watch.category != BleDeviceCategory.HEALTH_DEVICE) {
+                                        add(watch.category.label)
+                                    }
+                                    if (watch.advertisesBloodPressure && watch.category != BleDeviceCategory.BP_CUFF) {
+                                        add("BP cuff")
+                                    }
+                                    if (watch.advertisesSpO2 && watch.category != BleDeviceCategory.PULSE_OXIMETER) {
+                                        add("SpO2")
+                                    }
+                                    if (watch.advertisesHeartRate && watch.category == BleDeviceCategory.HEALTH_DEVICE) {
+                                        add("Heart rate")
+                                    }
                                     if (watch.isBonded) add("Paired")
                                     watch.rssi?.let { add("${it} dBm") }
                                 }
@@ -380,7 +449,7 @@ internal fun BluetoothWatchTabContent(
             }
         } else if (!bleState.isScanning) {
             Text(
-                text = "Keep your Aolon watch awake nearby and tap Scan. Note: some Aolon models share vitals only through Da Fit, FitCloudPro, or GloryFit via Health Connect.",
+                text = "Works with Bluetooth blood pressure cuffs (OMRON, Beurer, Microlife, Yuwell, Rossmax, A&D), pulse oximeters, smart scales, glucose meters, and smartwatches. Press the Bluetooth button on your cuff or wake your watch, then tap Scan.",
                 style = MaterialTheme.typography.bodySmall,
                 color = cs.onSurfaceVariant
             )
@@ -388,12 +457,16 @@ internal fun BluetoothWatchTabContent(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LiveBluetoothHeartRateCard(
     bleState: BleWatchUiState,
     onSaveReading: () -> Unit,
     onDisconnect: () -> Unit,
     onSwitchToHealthConnect: (() -> Unit)? = null,
+    onTriggerMeasurement: ((BleMeasurementType) -> Unit)? = null,
+    onStopMeasurement: (() -> Unit)? = null,
+    onQuickLogSpO2: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val cs = MaterialTheme.colorScheme
@@ -435,12 +508,12 @@ fun LiveBluetoothHeartRateCard(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = if (bleState.liveHeartRateBpm != null) RenokoIcons.Heart else RenokoIcons.Watch,
+                        imageVector = if (bleState.hasAnyLiveVital) RenokoIcons.Heart else RenokoIcons.Watch,
                         contentDescription = null,
-                        tint = if (bleState.liveHeartRateBpm != null) cs.primary else cs.onSurfaceVariant,
+                        tint = if (bleState.hasAnyLiveVital) cs.primary else cs.onSurfaceVariant,
                         modifier = Modifier
                             .size(22.dp)
-                            .scale(if (bleState.liveHeartRateBpm != null) heartScale else 1f)
+                            .scale(if (bleState.hasAnyLiveVital) heartScale else 1f)
                     )
                 }
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -453,8 +526,9 @@ fun LiveBluetoothHeartRateCard(
                     val sub = when (bleState.connectionStatus) {
                         BleWatchConnectionStatus.CONNECTING -> "Connecting over Bluetooth..."
                         BleWatchConnectionStatus.CONNECTED_LIVE_HR -> {
+                            val proto = bleState.detectedProtocolLabel ?: "Live Bluetooth vitals"
                             val batt = bleState.batteryPercent?.let { " · Battery $it%" }.orEmpty()
-                            "Live Bluetooth heart rate$batt"
+                            "$proto$batt"
                         }
                         BleWatchConnectionStatus.CONNECTED_COMPANION_ONLY -> "Connected · Syncs vitals via companion app"
                         BleWatchConnectionStatus.ERROR -> bleState.errorMessage ?: "Connection interrupted"
@@ -469,45 +543,369 @@ fun LiveBluetoothHeartRateCard(
             }
 
             if (bleState.connectionStatus == BleWatchConnectionStatus.CONNECTED_LIVE_HR) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
+                val isCuffPrimary = bleState.connectedDeviceCategory == BleDeviceCategory.BP_CUFF ||
+                    (bleState.supportsBloodPressure && !bleState.supportsHeartRate && !bleState.supportsSpO2)
+                val isScalePrimary = bleState.connectedDeviceCategory == BleDeviceCategory.WEIGHT_SCALE ||
+                    (bleState.supportsWeight && !bleState.supportsHeartRate && !bleState.supportsBloodPressure)
+                val isGlucosePrimary = bleState.connectedDeviceCategory == BleDeviceCategory.GLUCOMETER ||
+                    (bleState.supportsGlucose && !bleState.supportsHeartRate && !bleState.supportsBloodPressure)
+
+                if (isCuffPrimary) {
+                    // Blood pressure cuff primary display: BP + Pulse side-by-side
                     Row(
-                        verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text(
-                            text = bleState.liveHeartRateBpm?.toString() ?: "--",
-                            style = MaterialTheme.typography.displaySmall,
-                            fontWeight = FontWeight.Bold,
-                            color = cs.primary,
-                            modifier = Modifier.testTag("ble_live_bpm_value")
-                        )
-                        Text(
-                            text = "bpm",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = cs.onSurfaceVariant,
-                            modifier = Modifier.padding(bottom = 6.dp)
-                        )
+                        Surface(
+                            modifier = Modifier.weight(1.3f),
+                            shape = RoundedCornerShape(14.dp),
+                            color = cs.surfaceVariant.copy(alpha = 0.55f)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "Blood pressure",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = cs.onSurfaceVariant
+                                )
+                                val bpText = if (bleState.liveBpSystolic != null && bleState.liveBpDiastolic != null) {
+                                    "${bleState.liveBpSystolic}/${bleState.liveBpDiastolic}"
+                                } else {
+                                    "--/--"
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.Bottom,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = bpText,
+                                        style = MaterialTheme.typography.headlineMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (bleState.liveBpSystolic != null) cs.primary else cs.onSurfaceVariant,
+                                        modifier = Modifier.testTag("ble_live_bp_value")
+                                    )
+                                    Text(
+                                        text = "mmHg",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = cs.onSurfaceVariant,
+                                        modifier = Modifier.padding(bottom = 3.dp)
+                                    )
+                                }
+                            }
+                        }
+                        Surface(
+                            modifier = Modifier.weight(0.9f),
+                            shape = RoundedCornerShape(14.dp),
+                            color = cs.surfaceVariant.copy(alpha = 0.55f)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "Pulse",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = cs.onSurfaceVariant
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.Bottom,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = bleState.liveHeartRateBpm?.toString() ?: "--",
+                                        style = MaterialTheme.typography.headlineMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (bleState.liveHeartRateBpm != null) cs.primary else cs.onSurfaceVariant,
+                                        modifier = Modifier.testTag("ble_live_bpm_value")
+                                    )
+                                    Text(
+                                        text = "bpm",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = cs.onSurfaceVariant,
+                                        modifier = Modifier.padding(bottom = 3.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
-                    if (bleState.liveHeartRateBpm == null) {
+                } else if (isScalePrimary || isGlucosePrimary) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        color = cs.surfaceVariant.copy(alpha = 0.55f)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = if (isScalePrimary) "Weight" else "Blood sugar",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = cs.onSurfaceVariant
+                            )
+                            val readingText = if (isScalePrimary) {
+                                bleState.liveWeightKg?.let { "$it kg" } ?: "-- kg"
+                            } else {
+                                bleState.liveGlucoseMgDl?.let { v ->
+                                    "${if (v % 1.0 == 0.0) v.toInt().toString() else v.toString()} mg/dL"
+                                } ?: "-- mg/dL"
+                            }
+                            Text(
+                                text = readingText,
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (bleState.hasAnyLiveVital) cs.primary else cs.onSurfaceVariant,
+                                modifier = Modifier.testTag(if (isScalePrimary) "ble_live_weight_value" else "ble_live_glucose_value")
+                            )
+                        }
+                    }
+                } else {
+                    // Primary live vitals grid: Heart rate + SpO2 side-by-side
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Surface(
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(14.dp),
+                            color = cs.surfaceVariant.copy(alpha = 0.55f)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "Heart rate",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = cs.onSurfaceVariant
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.Bottom,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = bleState.liveHeartRateBpm?.toString() ?: "--",
+                                        style = MaterialTheme.typography.headlineMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = cs.primary,
+                                        modifier = Modifier.testTag("ble_live_bpm_value")
+                                    )
+                                    Text(
+                                        text = "bpm",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = cs.onSurfaceVariant,
+                                        modifier = Modifier.padding(bottom = 3.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        Surface(
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(14.dp),
+                            color = cs.surfaceVariant.copy(alpha = 0.55f)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "Blood oxygen",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = cs.onSurfaceVariant
+                                )
+                                val spo2Text = bleState.liveSpO2Percent?.let { v ->
+                                    if (v % 1.0 == 0.0) v.toInt().toString() else String.format(java.util.Locale.US, "%.1f", v)
+                                } ?: "--"
+                                Row(
+                                    verticalAlignment = Alignment.Bottom,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = spo2Text,
+                                        style = MaterialTheme.typography.headlineMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (bleState.liveSpO2Percent != null) cs.primary else cs.onSurfaceVariant,
+                                        modifier = Modifier.testTag("ble_live_spo2_value")
+                                    )
+                                    Text(
+                                        text = "% SpO2",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = cs.onSurfaceVariant,
+                                        modifier = Modifier.padding(bottom = 3.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Secondary live readings if received: Blood Pressure and/or Weight
+                    if ((bleState.liveBpSystolic != null && bleState.liveBpDiastolic != null) || bleState.liveWeightKg != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            if (bleState.liveBpSystolic != null && bleState.liveBpDiastolic != null) {
+                                Surface(
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = cs.surfaceVariant.copy(alpha = 0.55f)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = "Blood pressure",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = cs.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = "${bleState.liveBpSystolic}/${bleState.liveBpDiastolic} mmHg",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = cs.primary,
+                                            modifier = Modifier.testTag("ble_live_bp_value")
+                                        )
+                                    }
+                                }
+                            }
+                            bleState.liveWeightKg?.let { kg ->
+                                Surface(
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = cs.surfaceVariant.copy(alpha = 0.55f)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = "Weight",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = cs.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = "$kg kg",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = cs.primary,
+                                            modifier = Modifier.testTag("ble_live_weight_value")
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // On-demand Aolon / Da Fit / Crrepa sensor measurement triggers
+                if (bleState.supportsCrrepaControl && onTriggerMeasurement != null) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        FilterChip(
+                            selected = bleState.activeMeasurement == BleMeasurementType.SPO2,
+                            onClick = { onTriggerMeasurement(BleMeasurementType.SPO2) },
+                            label = {
+                                Text(
+                                    if (bleState.activeMeasurement == BleMeasurementType.SPO2) "Measuring SpO2..." else "Measure SpO2"
+                                )
+                            },
+                            modifier = Modifier.testTag("ble_measure_spo2_button")
+                        )
+                        FilterChip(
+                            selected = bleState.activeMeasurement == BleMeasurementType.HEART_RATE,
+                            onClick = { onTriggerMeasurement(BleMeasurementType.HEART_RATE) },
+                            label = {
+                                Text(
+                                    if (bleState.activeMeasurement == BleMeasurementType.HEART_RATE) "Measuring HR..." else "Measure HR"
+                                )
+                            },
+                            modifier = Modifier.testTag("ble_measure_hr_button")
+                        )
+                        FilterChip(
+                            selected = bleState.activeMeasurement == BleMeasurementType.BLOOD_PRESSURE,
+                            onClick = { onTriggerMeasurement(BleMeasurementType.BLOOD_PRESSURE) },
+                            label = {
+                                Text(
+                                    if (bleState.activeMeasurement == BleMeasurementType.BLOOD_PRESSURE) "Measuring BP..." else "Measure BP"
+                                )
+                            },
+                            modifier = Modifier.testTag("ble_measure_bp_button")
+                        )
+                        if (bleState.activeMeasurement != null && onStopMeasurement != null) {
+                            FilterChip(
+                                selected = false,
+                                onClick = onStopMeasurement,
+                                label = { Text("Stop") },
+                                modifier = Modifier.testTag("ble_stop_measure_button")
+                            )
+                        }
+                    }
+                }
+
+                if (bleState.activeMeasurement != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = cs.primary
+                        )
                         Text(
-                            text = "Measuring on watch...",
+                            text = bleState.statusMessage ?: "Measuring on watch... keep wrist still.",
                             style = MaterialTheme.typography.bodySmall,
                             color = cs.onSurfaceVariant
                         )
                     }
-                }
-
-                if (bleState.statusMessage != null && bleState.statusMessage.startsWith("Saved")) {
+                } else if (bleState.statusMessage != null) {
                     Text(
                         text = bleState.statusMessage,
                         style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = ext.success
+                        fontWeight = if (bleState.statusMessage.startsWith("Saved") || bleState.statusMessage.startsWith("Received")) {
+                            FontWeight.SemiBold
+                        } else {
+                            FontWeight.Normal
+                        },
+                        color = if (bleState.statusMessage.startsWith("Saved")) ext.success else cs.onSurfaceVariant
                     )
+                }
+
+                // Helpful bridge if a watch didn't expose BLE SpO2 (skip for dedicated BP cuffs/scales/glucometers)
+                if (!isCuffPrimary && !isScalePrimary && !isGlucosePrimary && !bleState.supportsSpO2 && (onQuickLogSpO2 != null || onSwitchToHealthConnect != null)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (onQuickLogSpO2 != null) {
+                            RenokoButton(
+                                label = "Log SpO2",
+                                icon = RenokoIcons.Plus,
+                                variant = RenokoButtonStyle.OUTLINED,
+                                onClick = onQuickLogSpO2,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("ble_quick_log_spo2_button")
+                            )
+                        }
+                        if (onSwitchToHealthConnect != null) {
+                            RenokoButton(
+                                label = "Health Connect",
+                                variant = RenokoButtonStyle.OUTLINED,
+                                onClick = onSwitchToHealthConnect,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("ble_switch_to_hc_button")
+                            )
+                        }
+                    }
                 }
 
                 Row(
@@ -517,7 +915,7 @@ fun LiveBluetoothHeartRateCard(
                     RenokoButton(
                         label = if (bleState.isSavingReading) "Saving..." else "Save to Vitals",
                         icon = RenokoIcons.Check,
-                        enabled = bleState.liveHeartRateBpm != null && !bleState.isSavingReading,
+                        enabled = bleState.hasAnyLiveVital && !bleState.isSavingReading,
                         onClick = onSaveReading,
                         modifier = Modifier
                             .weight(1f)
@@ -552,15 +950,25 @@ fun LiveBluetoothHeartRateCard(
                                 .testTag("ble_switch_to_hc_button")
                         )
                     }
-                    RenokoButton(
-                        label = "Disconnect",
-                        variant = RenokoButtonStyle.OUTLINED,
-                        onClick = onDisconnect,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("ble_disconnect_button")
-                    )
+                    if (onQuickLogSpO2 != null) {
+                        RenokoButton(
+                            label = "Log SpO2",
+                            icon = RenokoIcons.Plus,
+                            variant = RenokoButtonStyle.OUTLINED,
+                            onClick = onQuickLogSpO2,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("ble_quick_log_spo2_button")
+                        )
+                    }
                 }
+                RenokoButton(
+                    label = "Disconnect",
+                    variant = RenokoButtonStyle.OUTLINED,
+                    block = true,
+                    onClick = onDisconnect,
+                    modifier = Modifier.testTag("ble_disconnect_button")
+                )
             } else if (bleState.connectionStatus == BleWatchConnectionStatus.CONNECTING) {
                 RenokoButton(
                     label = "Cancel",
@@ -585,8 +993,6 @@ internal fun WatchRemindersTabContent(
     val notificationsAllowed = remember {
         RenokoReminderScheduler.hasNotificationPermission(context)
     }
-    var testSent by remember { mutableStateOf(false) }
-    var feedback by remember { mutableStateOf<String?>(null) }
 
     Column(
         modifier = Modifier
@@ -635,47 +1041,6 @@ internal fun WatchRemindersTabContent(
             forNotifications = true,
             modifier = Modifier.testTag("watch_reminders_guide_card")
         )
-
-        RenokoButton(
-            label = "Send test alert to watch",
-            icon = RenokoIcons.Bell,
-            block = true,
-            onClick = {
-                val ok = RenokoReminderScheduler.showTestReminderNotification(
-                    context = context,
-                    kind = KIND_MEDICINE
-                )
-                testSent = ok
-                feedback = if (ok) {
-                    "Test alert sent — check your watch wrist and tap Stop when done."
-                } else {
-                    "Turn on Renoko notifications in Profile → Notifications first."
-                }
-            },
-            modifier = Modifier.testTag("watch_test_reminder_button")
-        )
-
-        if (testSent) {
-            RenokoButton(
-                label = "Stop test alert",
-                icon = RenokoIcons.Stop,
-                variant = RenokoButtonStyle.DANGER,
-                block = true,
-                onClick = {
-                    RenokoReminderScheduler.stopTestReminderNotification(context)
-                    testSent = false
-                    feedback = "Test alert stopped."
-                },
-                modifier = Modifier.testTag("watch_stop_test_reminder_button")
-            )
-        }
-
-        if (feedback != null) {
-            RenokoBanner(
-                text = feedback!!,
-                kind = if (testSent) RenokoBannerKind.INFO else RenokoBannerKind.WARNING
-            )
-        }
         Spacer(Modifier.height(2.dp))
     }
 }

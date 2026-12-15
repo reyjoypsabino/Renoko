@@ -30,6 +30,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -61,6 +62,7 @@ import com.renoko.app.ui.components.RenokoIcons
 import com.renoko.app.ui.components.RenokoListRow
 import com.renoko.app.ui.components.RenokoProgressBar
 import com.renoko.app.ui.components.RenokoSegmentedControl
+import com.renoko.app.ui.components.SectionHeader
 import com.renoko.app.ui.theme.LocalRenokoColors
 import com.renoko.app.viewmodel.RenokoUiState
 import java.text.SimpleDateFormat
@@ -104,7 +106,22 @@ fun MedsScreen(
         onDone: () -> Unit
     ) -> Unit,
     onDeleteAppointment: (String) -> Unit,
-    onOpenRenokoPlus: () -> Unit = {}
+    onOpenRenokoPlus: () -> Unit = {},
+    onMarkMedicineCompleted: (String) -> Unit = {},
+    onRefillMedicine: (medicineId: String, pillsLeft: Int?, durationDays: Int?) -> Unit = { _, _, _ -> },
+    onClearPastAppointments: () -> Unit = {},
+    onAddMedicineWithEndDate: ((
+        name: String,
+        strength: String,
+        form: String,
+        amount: String,
+        food: String,
+        times: List<String>,
+        pillsLeft: Int?,
+        notes: String?,
+        endDate: String?,
+        onDone: () -> Unit
+    ) -> Unit)? = null
 ) {
     val ext = LocalRenokoColors.current
     var showAddMedicine by remember { mutableStateOf(false) }
@@ -112,12 +129,14 @@ fun MedsScreen(
     var activeMedicine by remember { mutableStateOf<MedicineRecord?>(null) }
     var confirmRemoveAppointment by remember { mutableStateOf<AppointmentRecord?>(null) }
 
-    val usedReminders = uiState.medicines.count { it.remindersOn }
+    val (completedMedicines, activeMedicines) = remember(uiState.medicines, uiState.doseRecords) {
+        uiState.medicines.partition { it.isCourseCompleted(uiState.doseRecords) }
+    }
+    val usedReminders = activeMedicines.count { it.remindersOn }
 
-    val upcomingAppointments = remember(uiState.appointments) {
+    val (pastAppointments, upcomingAppointments) = remember(uiState.appointments) {
         val now = System.currentTimeMillis()
-        uiState.appointments.filter { (it.startsAt?.toDate()?.time ?: now) >= now - 3_600_000L }
-            .ifEmpty { uiState.appointments }
+        uiState.appointments.partition { it.isPast(now) }
     }
 
     LazyColumn(
@@ -184,24 +203,53 @@ fun MedsScreen(
             }
 
             item {
-                if (uiState.medicines.isNotEmpty()) {
+                if (activeMedicines.isNotEmpty()) {
                     RenokoCard {
-                        uiState.medicines.forEachIndexed { idx, med ->
+                        activeMedicines.forEachIndexed { idx, med ->
                             ExpoMedicineRow(
                                 med = med,
+                                isCompleted = false,
+                                completionLabel = null,
                                 onClick = { activeMedicine = med }
                             )
-                            if (idx < uiState.medicines.lastIndex) {
+                            if (idx < activeMedicines.lastIndex) {
                                 HorizontalDivider(color = ext.divider)
                             }
                         }
                     }
-                } else {
+                } else if (completedMedicines.isEmpty()) {
                     EmptyStateCard(
                         mascotRes = R.drawable.mascot_reminder,
                         title = "No medicines yet",
                         description = "Add one and Renoko will remind you when it is time to take it."
                     )
+                } else {
+                    EmptyStateCard(
+                        mascotRes = R.drawable.mascot_vitals_good,
+                        title = "All prescribed medicines completed",
+                        description = "You have finished all currently tracked prescriptions. Check completed medicines below or add a new prescription."
+                    )
+                }
+            }
+
+            if (completedMedicines.isNotEmpty()) {
+                item {
+                    SectionHeader("Completed prescriptions")
+                }
+                item {
+                    RenokoCard(modifier = Modifier.testTag("completed_medicines_section")) {
+                        completedMedicines.forEachIndexed { idx, med ->
+                            ExpoMedicineRow(
+                                med = med,
+                                isCompleted = true,
+                                completionLabel = med.completionReason(uiState.doseRecords),
+                                onClick = { activeMedicine = med }
+                            )
+                            if (idx < completedMedicines.lastIndex) {
+                                HorizontalDivider(color = ext.divider)
+                            }
+                        }
+                    }
                 }
             }
 
@@ -280,6 +328,7 @@ fun MedsScreen(
                         upcomingAppointments.forEachIndexed { idx, appt ->
                             ExpoCheckupRow(
                                 appointment = appt,
+                                isPast = false,
                                 onRemoveClick = { confirmRemoveAppointment = appt }
                             )
                             if (idx < upcomingAppointments.lastIndex) {
@@ -292,7 +341,7 @@ fun MedsScreen(
                 item {
                     EmptyStateCard(
                         mascotRes = R.drawable.mascot_checkup,
-                        title = "No check-ups yet",
+                        title = "No upcoming check-ups",
                         description = "Add your next doctor visit and Renoko will remind you before it."
                     )
                 }
@@ -306,6 +355,42 @@ fun MedsScreen(
                     onClick = { showAddAppointment = true },
                     modifier = Modifier.testTag("add_meds_or_checkup_button")
                 )
+            }
+
+            if (pastAppointments.isNotEmpty()) {
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SectionHeader("Past check-ups")
+                        TextButton(
+                            onClick = onClearPastAppointments,
+                            modifier = Modifier.testTag("clear_past_checkups_button")
+                        ) {
+                            Text(
+                                text = "Clear all",
+                                color = MaterialTheme.colorScheme.error,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+                item {
+                    RenokoCard(modifier = Modifier.testTag("past_checkups_section")) {
+                        pastAppointments.forEachIndexed { idx, appt ->
+                            ExpoCheckupRow(
+                                appointment = appt,
+                                isPast = true,
+                                onRemoveClick = { confirmRemoveAppointment = appt }
+                            )
+                            if (idx < pastAppointments.lastIndex) {
+                                HorizontalDivider(color = ext.divider)
+                            }
+                        }
+                    }
+                }
             }
 
             item {
@@ -340,9 +425,20 @@ fun MedsScreen(
         uiState.medicines.firstOrNull { it.id == sel.id }
     }
     if (currentDetail != null) {
+        val isDetailCompleted = currentDetail.isCourseCompleted(uiState.doseRecords)
         MedicineDetailDialog(
             med = currentDetail,
+            isCompleted = isDetailCompleted,
+            completionLabel = currentDetail.completionReason(uiState.doseRecords),
             onToggleReminders = { onToggleReminders(currentDetail.id, it) },
+            onMarkCompleted = {
+                onMarkMedicineCompleted(currentDetail.id)
+                activeMedicine = null
+            },
+            onRefill = { pills, days ->
+                onRefillMedicine(currentDetail.id, pills, days)
+                activeMedicine = null
+            },
             onDelete = {
                 onDeleteMedicine(currentDetail.id)
                 activeMedicine = null
@@ -375,9 +471,15 @@ fun MedsScreen(
     if (showAddMedicine) {
         AddMedicineDialog(
             onDismiss = { showAddMedicine = false },
-            onSave = { name, strength, form, amount, food, times, pillsLeft, notes ->
-                onAddMedicine(name, strength, form, amount, food, times, pillsLeft, notes) {
-                    showAddMedicine = false
+            onSave = { name, strength, form, amount, food, times, pillsLeft, notes, endDate ->
+                if (onAddMedicineWithEndDate != null) {
+                    onAddMedicineWithEndDate(name, strength, form, amount, food, times, pillsLeft, notes, endDate) {
+                        showAddMedicine = false
+                    }
+                } else {
+                    onAddMedicine(name, strength, form, amount, food, times, pillsLeft, notes) {
+                        showAddMedicine = false
+                    }
                 }
             }
         )
@@ -398,10 +500,13 @@ fun MedsScreen(
 @Composable
 private fun ExpoMedicineRow(
     med: MedicineRecord,
+    isCompleted: Boolean,
+    completionLabel: String?,
     onClick: () -> Unit
 ) {
     val ext = LocalRenokoColors.current
-    val lowStock = med.pillsLeft != null && med.pillsLeft <= 10
+    val cs = MaterialTheme.colorScheme
+    val lowStock = !isCompleted && med.pillsLeft != null && med.pillsLeft in 1..10
     val displayName = listOf(med.name, med.strength)
         .filter { it.isNotBlank() && !med.name.contains(med.strength, ignoreCase = true) }
         .ifEmpty { listOf(med.name) }
@@ -420,29 +525,53 @@ private fun ExpoMedicineRow(
             modifier = Modifier
                 .size(40.dp)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primaryContainer),
+                .background(if (isCompleted) ext.success.copy(alpha = 0.14f) else cs.primaryContainer),
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = RenokoIcons.Pill,
+                imageVector = if (isCompleted) RenokoIcons.CheckCircle else RenokoIcons.Pill,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                tint = if (isCompleted) ext.success else cs.onPrimaryContainer,
                 modifier = Modifier.size(20.dp)
             )
         }
-        Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = displayName,
                 style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface
+                fontWeight = if (isCompleted) FontWeight.SemiBold else FontWeight.Normal,
+                color = cs.onSurface
             )
-            Text(
-                text = med.scheduleSummary(),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            if (isCompleted) {
+                Text(
+                    text = completionLabel ?: "All prescribed doses consumed",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = ext.success
+                )
+            } else {
+                Text(
+                    text = med.scheduleSummary(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = cs.onSurfaceVariant
+                )
+            }
         }
-        if (lowStock) {
+        if (isCompleted) {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = ext.success.copy(alpha = 0.14f),
+                modifier = Modifier.testTag("medicine_completed_badge_${med.id}")
+            ) {
+                Text(
+                    text = "Completed",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = ext.success,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                )
+            }
+        } else if (lowStock) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -464,7 +593,7 @@ private fun ExpoMedicineRow(
         Icon(
             imageVector = RenokoIcons.ChevronRight,
             contentDescription = "Details for ${med.name}",
-            tint = MaterialTheme.colorScheme.onSurface,
+            tint = cs.onSurface,
             modifier = Modifier.size(20.dp)
         )
     }
@@ -473,12 +602,17 @@ private fun ExpoMedicineRow(
 @Composable
 private fun ExpoCheckupRow(
     appointment: AppointmentRecord,
+    isPast: Boolean,
     onRemoveClick: () -> Unit
 ) {
+    val cs = MaterialTheme.colorScheme
     val dateText = appointment.startsAt?.toDate()?.let {
         SimpleDateFormat("EEE, MMM d · h:mm a", Locale.getDefault()).format(it)
     } ?: "Date pending"
-    val subtitle = listOfNotNull(dateText, appointment.place?.takeIf { it.isNotBlank() }).joinToString(" · ")
+    val subtitle = listOfNotNull(
+        if (isPast) "Passed · $dateText" else dateText,
+        appointment.place?.takeIf { it.isNotBlank() }
+    ).joinToString(" · ")
 
     Row(
         modifier = Modifier
@@ -492,13 +626,13 @@ private fun ExpoCheckupRow(
             modifier = Modifier
                 .size(40.dp)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primaryContainer),
+                .background(if (isPast) cs.surfaceVariant else cs.primaryContainer),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = RenokoIcons.Calendar,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                tint = if (isPast) cs.onSurfaceVariant else cs.onPrimaryContainer,
                 modifier = Modifier.size(20.dp)
             )
         }
@@ -506,19 +640,19 @@ private fun ExpoCheckupRow(
             Text(
                 text = "Check-up with ${appointment.doctor}",
                 style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface
+                color = if (isPast) cs.onSurfaceVariant else cs.onSurface
             )
             if (!appointment.reason.isNullOrBlank()) {
                 Text(
                     text = appointment.reason,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = if (isPast) cs.onSurfaceVariant else cs.onSurface
                 )
             }
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = cs.onSurfaceVariant
             )
         }
         IconButton(
@@ -528,7 +662,7 @@ private fun ExpoCheckupRow(
             Icon(
                 imageVector = RenokoIcons.Close,
                 contentDescription = "Remove check-up with ${appointment.doctor}",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = cs.onSurfaceVariant,
                 modifier = Modifier.size(20.dp)
             )
         }
@@ -538,12 +672,20 @@ private fun ExpoCheckupRow(
 @Composable
 private fun MedicineDetailDialog(
     med: MedicineRecord,
+    isCompleted: Boolean,
+    completionLabel: String?,
     onToggleReminders: (Boolean) -> Unit,
+    onMarkCompleted: () -> Unit,
+    onRefill: (pillsLeft: Int?, durationDays: Int?) -> Unit,
     onDelete: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val ext = LocalRenokoColors.current
+    val cs = MaterialTheme.colorScheme
     var confirmingDelete by remember { mutableStateOf(false) }
+    var showRefillInput by remember { mutableStateOf(false) }
+    var refillPillsText by remember { mutableStateOf("30") }
+    var refillDaysText by remember { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -557,18 +699,61 @@ private fun MedicineDetailDialog(
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (isCompleted) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = ext.success.copy(alpha = 0.14f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = RenokoIcons.CheckCircle,
+                                contentDescription = null,
+                                tint = ext.success,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column {
+                                Text(
+                                    text = completionLabel ?: "Prescription completed",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ext.success
+                                )
+                                Text(
+                                    text = "You have already consumed the prescribed doses of this medicine. Reminders are turned off.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = cs.onSurface
+                                )
+                            }
+                        }
+                    }
+                }
                 Text(med.scheduleSummary(), style = MaterialTheme.typography.bodyLarge)
                 Text(
                     text = "${med.form.replaceFirstChar { it.uppercase() }} · ${med.foodLabel()}",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = cs.onSurfaceVariant
                 )
-                if (med.pillsLeft != null) {
+                if (!isCompleted && med.pillsLeft != null) {
                     Text(
                         text = "${med.pillsLeft} pills remaining",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = if (med.pillsLeft <= 10) ext.warning else MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (med.pillsLeft <= 10) ext.warning else cs.onSurfaceVariant
+                    )
+                }
+                if (!med.endDate.isNullOrBlank()) {
+                    Text(
+                        text = if (isCompleted) "Course ended ${med.endDate}" else "Prescribed through ${med.endDate}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = cs.onSurfaceVariant
                     )
                 }
                 if (!med.notes.isNullOrBlank()) {
@@ -578,21 +763,76 @@ private fun MedicineDetailDialog(
                     Text(
                         text = "Added from a prescription scan. You checked these details.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = cs.onSurfaceVariant
                     )
                 }
                 HorizontalDivider(color = ext.divider)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Reminders", style = MaterialTheme.typography.bodyLarge)
-                    Switch(
-                        checked = med.remindersOn,
-                        onCheckedChange = onToggleReminders,
-                        modifier = Modifier.testTag("med_reminder_switch_${med.id}")
+                if (!isCompleted) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Reminders", style = MaterialTheme.typography.bodyLarge)
+                        Switch(
+                            checked = med.remindersOn,
+                            onCheckedChange = onToggleReminders,
+                            modifier = Modifier.testTag("med_reminder_switch_${med.id}")
+                        )
+                    }
+                    RenokoButton(
+                        label = "Mark prescription completed",
+                        icon = RenokoIcons.CheckCircle,
+                        variant = RenokoButtonStyle.OUTLINED,
+                        block = true,
+                        onClick = onMarkCompleted,
+                        modifier = Modifier.testTag("mark_med_completed_${med.id}")
                     )
+                } else {
+                    if (showRefillInput) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = refillPillsText,
+                                onValueChange = { refillPillsText = it.filter(Char::isDigit) },
+                                label = { Text("New pills") },
+                                placeholder = { Text("30") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedTextField(
+                                value = refillDaysText,
+                                onValueChange = { refillDaysText = it.filter(Char::isDigit) },
+                                label = { Text("Days (opt)") },
+                                placeholder = { Text("30") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        RenokoButton(
+                            label = "Save refill & turn reminders on",
+                            icon = RenokoIcons.Refresh,
+                            block = true,
+                            onClick = {
+                                val pills = refillPillsText.toIntOrNull()?.takeIf { it > 0 }
+                                val days = refillDaysText.toIntOrNull()?.takeIf { it > 0 }
+                                onRefill(pills, days)
+                            },
+                            modifier = Modifier.testTag("confirm_refill_med_${med.id}")
+                        )
+                    } else {
+                        RenokoButton(
+                            label = "Refill / restart prescription",
+                            icon = RenokoIcons.Refresh,
+                            variant = RenokoButtonStyle.OUTLINED,
+                            block = true,
+                            onClick = { showRefillInput = true },
+                            modifier = Modifier.testTag("refill_med_${med.id}")
+                        )
+                    }
                 }
                 if (confirmingDelete) {
                     RenokoButton(
@@ -606,7 +846,7 @@ private fun MedicineDetailDialog(
                     RenokoButton(
                         label = "Remove medicine",
                         variant = RenokoButtonStyle.TEXT,
-                        tone = MaterialTheme.colorScheme.error,
+                        tone = cs.error,
                         block = true,
                         onClick = { confirmingDelete = true }
                     )
@@ -631,7 +871,8 @@ private fun AddMedicineDialog(
         food: String,
         times: List<String>,
         pillsLeft: Int?,
-        notes: String?
+        notes: String?,
+        endDate: String?
     ) -> Unit
 ) {
     var name by remember { mutableStateOf("") }
@@ -642,6 +883,7 @@ private fun AddMedicineDialog(
     val selectedTimes = remember { mutableStateListOf("08:00") }
     var customTime by remember { mutableStateOf("") }
     var pillsLeftText by remember { mutableStateOf("") }
+    var durationDaysText by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
     var errorText by remember { mutableStateOf<String?>(null) }
 
@@ -757,16 +999,28 @@ private fun AddMedicineDialog(
                     }
                 }
 
-                OutlinedTextField(
-                    value = pillsLeftText,
-                    onValueChange = { pillsLeftText = it.filter(Char::isDigit) },
-                    label = { Text("Pills left (optional)") },
-                    placeholder = { Text("30") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = pillsLeftText,
+                        onValueChange = { pillsLeftText = it.filter(Char::isDigit) },
+                        label = { Text("Pills (opt)") },
+                        placeholder = { Text("30") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = durationDaysText,
+                        onValueChange = { durationDaysText = it.filter(Char::isDigit) },
+                        label = { Text("Days (opt)") },
+                        placeholder = { Text("7") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
 
                 OutlinedTextField(
                     value = notes,
@@ -812,6 +1066,10 @@ private fun AddMedicineDialog(
                         return@RenokoButton
                     }
                     val pills = pillsLeftText.toIntOrNull()?.coerceIn(0, 10000)
+                    val durationDays = durationDaysText.toIntOrNull()?.takeIf { it in 1..365 }
+                    val endDate = durationDays?.let {
+                        LocalDate.now().plusDays((it - 1).toLong()).toString()
+                    }
                     onSave(
                         trimmedName,
                         strength.trim(),
@@ -820,7 +1078,8 @@ private fun AddMedicineDialog(
                         food,
                         validTimes,
                         pills,
-                        notes.trim().ifEmpty { null }
+                        notes.trim().ifEmpty { null },
+                        endDate
                     )
                 },
                 modifier = Modifier.testTag("save_medicine_button")

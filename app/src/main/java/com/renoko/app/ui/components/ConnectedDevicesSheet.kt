@@ -34,8 +34,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.health.connect.client.PermissionController
+import com.renoko.app.data.BleMeasurementType
 import com.renoko.app.data.BleWatchConnectionStatus
 import com.renoko.app.data.BleWatchUiState
 import com.renoko.app.data.DiscoveredBleWatch
@@ -52,11 +54,23 @@ fun smartwatchSummarySubtitle(
     bleState: BleWatchUiState = BleWatchUiState()
 ): String {
     if (bleState.connectionStatus == BleWatchConnectionStatus.CONNECTED_LIVE_HR) {
-        val watch = bleState.connectedWatchName ?: "Bluetooth watch"
-        val hrText = bleState.liveHeartRateBpm?.let { " · $it bpm live" }.orEmpty()
-        return "Connected to $watch$hrText"
+        val device = bleState.connectedWatchName ?: bleState.connectedDeviceCategory.label
+        val metrics = buildList {
+            if (bleState.liveBpSystolic != null && bleState.liveBpDiastolic != null) {
+                add("${bleState.liveBpSystolic}/${bleState.liveBpDiastolic} mmHg")
+            }
+            bleState.liveHeartRateBpm?.let { add("$it bpm") }
+            bleState.liveSpO2Percent?.let { v ->
+                add("SpO2 ${if (v % 1.0 == 0.0) v.toInt().toString() else v.toString()}%")
+            }
+            bleState.liveWeightKg?.let { add("$it kg") }
+            bleState.liveGlucoseMgDl?.let { v ->
+                add("${if (v % 1.0 == 0.0) v.toInt().toString() else v.toString()} mg/dL")
+            }
+        }.joinToString(" · ")
+        return if (metrics.isNotEmpty()) "Connected to $device · $metrics" else "Connected to $device"
     }
-    if (state.isSyncing) return "Syncing vitals from your smartwatch..."
+    if (state.isSyncing) return "Syncing vitals from your connected devices..."
     return when (state.availability) {
         HealthConnectAvailability.AVAILABLE -> {
             if (state.hasAnyPermission) {
@@ -65,11 +79,11 @@ fun smartwatchSummarySubtitle(
                 }.orEmpty()
                 "Connected · ${state.grantedCount}/${state.totalCount} vitals allowed$syncedAt"
             } else {
-                "Sync Aolon, Pixel Watch, Galaxy Watch, Fitbit & more"
+                "Sync Pixel Watch, Galaxy Watch, Fitbit, Garmin, Aolon & BP cuffs"
             }
         }
-        HealthConnectAvailability.UPDATE_REQUIRED -> "Install Health Connect or scan via Bluetooth"
-        HealthConnectAvailability.UNAVAILABLE -> "Scan via Bluetooth or log vitals manually"
+        HealthConnectAvailability.UPDATE_REQUIRED -> "Install Health Connect or scan Bluetooth watches & cuffs"
+        HealthConnectAvailability.UNAVAILABLE -> "Scan Bluetooth watches & BP cuffs or log manually"
     }
 }
 
@@ -86,7 +100,10 @@ fun ConnectedDevicesSheet(
     onStopBleScan: () -> Unit = {},
     onConnectBleWatch: (DiscoveredBleWatch) -> Unit = {},
     onDisconnectBleWatch: () -> Unit = {},
-    onSaveLiveBleHeartRate: () -> Unit = {}
+    onSaveLiveBleHeartRate: () -> Unit = {},
+    onTriggerBleMeasurement: (BleMeasurementType) -> Unit = {},
+    onStopBleMeasurement: () -> Unit = {},
+    onQuickLogSpO2: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
@@ -119,6 +136,7 @@ fun ConnectedDevicesSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .weight(1f, fill = false)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -181,7 +199,7 @@ fun ConnectedDevicesSheet(
                                     color = cs.onSurface
                                 )
                                 Text(
-                                    text = "Works with Aolon (Da Fit, FitCloudPro, GloryFit), Pixel Watch, Galaxy Watch, Fitbit, Garmin, and Withings via Health Connect.",
+                                    text = "Works with Samsung Galaxy Watch, Pixel Watch, Fitbit, Garmin, Xiaomi/Amazfit, Huawei, Aolon, and blood pressure cuffs & scales (OMRON, Withings, Beurer, Microlife).",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = cs.onSurfaceVariant
                                 )
@@ -247,6 +265,43 @@ fun ConnectedDevicesSheet(
                         }
                     }
 
+                    if (state.missingVitalsHint != null) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            RenokoBanner(
+                                text = state.missingVitalsHint,
+                                kind = RenokoBannerKind.WARNING,
+                                modifier = Modifier.testTag("hc_missing_spo2_hint")
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                RenokoButton(
+                                    label = "Try Bluetooth SpO2",
+                                    variant = RenokoButtonStyle.OUTLINED,
+                                    onClick = {
+                                        selectedTab = 1
+                                        onRefreshBleStatus()
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("hc_try_ble_spo2_button")
+                                )
+                                if (onQuickLogSpO2 != null) {
+                                    RenokoButton(
+                                        label = "Log SpO2",
+                                        icon = RenokoIcons.Plus,
+                                        variant = RenokoButtonStyle.OUTLINED,
+                                        onClick = onQuickLogSpO2,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("hc_quick_log_spo2_button")
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     if (state.availability == HealthConnectAvailability.AVAILABLE) {
                         RenokoCard {
                             Column(modifier = Modifier.fillMaxWidth()) {
@@ -259,27 +314,39 @@ fun ConnectedDevicesSheet(
                                 )
                                 HealthConnectManager.VITAL_PERMISSIONS.forEachIndexed { idx, item ->
                                     val allowed = item.permission in state.grantedPermissions
+                                    val foundCount = state.lastSyncedCountsByType[item.vitalType] ?: 0
+                                    val badgeText = when {
+                                        !allowed -> "Not allowed"
+                                        state.lastSyncedAtMs != null && foundCount > 0 -> "Allowed · $foundCount synced"
+                                        state.lastSyncedAtMs != null -> "Allowed · 0 found"
+                                        else -> "Allowed"
+                                    }
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(horizontal = 16.dp, vertical = 12.dp),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
                                         Text(
                                             text = item.label,
                                             style = MaterialTheme.typography.bodyLarge,
-                                            color = cs.onSurface
+                                            color = cs.onSurface,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
                                         )
                                         Surface(
                                             shape = RoundedCornerShape(999.dp),
                                             color = if (allowed) cs.primaryContainer else cs.surfaceVariant
                                         ) {
                                             Text(
-                                                text = if (allowed) "Allowed" else "Not allowed",
+                                                text = badgeText,
                                                 style = MaterialTheme.typography.labelMedium,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = if (allowed) cs.onPrimaryContainer else cs.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
                                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                             )
                                         }
@@ -318,7 +385,7 @@ fun ConnectedDevicesSheet(
                         HealthConnectAvailability.AVAILABLE -> {
                             if (!state.hasAnyPermission) {
                                 RenokoButton(
-                                    label = "Connect smartwatch",
+                                    label = "Connect watches & BP cuffs",
                                     icon = RenokoIcons.Watch,
                                     block = true,
                                     onClick = {
@@ -329,7 +396,7 @@ fun ConnectedDevicesSheet(
                                 )
                             } else {
                                 RenokoButton(
-                                    label = if (state.isSyncing) "Syncing..." else "Sync watch vitals now",
+                                    label = if (state.isSyncing) "Syncing..." else "Sync device vitals now",
                                     icon = RenokoIcons.Refresh,
                                     block = true,
                                     enabled = !state.isSyncing,
@@ -385,7 +452,10 @@ fun ConnectedDevicesSheet(
                         onConnectWatch = onConnectBleWatch,
                         onDisconnectWatch = onDisconnectBleWatch,
                         onSaveLiveHeartRate = onSaveLiveBleHeartRate,
-                        onSwitchToHealthConnect = { selectedTab = 0 }
+                        onSwitchToHealthConnect = { selectedTab = 0 },
+                        onTriggerMeasurement = onTriggerBleMeasurement,
+                        onStopMeasurement = onStopBleMeasurement,
+                        onQuickLogSpO2 = onQuickLogSpO2
                     )
                 }
 
@@ -402,7 +472,7 @@ fun ConnectedDevicesSheet(
                 block = true,
                 onClick = onDismiss
             )
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(12.dp))
         }
     }
 }

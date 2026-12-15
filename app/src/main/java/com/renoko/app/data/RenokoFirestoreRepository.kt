@@ -350,6 +350,58 @@ class RenokoFirestoreRepository(private val db: FirebaseFirestore) {
         }
     }
 
+    suspend fun markMedicineCompleted(medicineId: String): Result<Unit> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/medicines/$medicineId"
+        return try {
+            val uid = requireUserId()
+            val ref = userDoc(uid).collection("medicines").document(medicineId)
+            path = ref.path
+            ref.update(
+                mapOf(
+                    "pillsLeft" to 0,
+                    "endDate" to LocalDate.now().toString(),
+                    "remindersOn" to false,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun refillMedicine(
+        medicineId: String,
+        pillsLeft: Int?,
+        endDate: String? = null
+    ): Result<Unit> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/medicines/$medicineId"
+        return try {
+            val uid = requireUserId()
+            val ref = userDoc(uid).collection("medicines").document(medicineId)
+            path = ref.path
+            val safePills = pillsLeft?.takeIf { it > 0 }
+            val safeEnd = endDate?.trim()?.takeIf { Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$").matches(it) }
+            ref.update(
+                mapOf(
+                    "pillsLeft" to safePills,
+                    "endDate" to safeEnd,
+                    "remindersOn" to true,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun deleteMedicine(medicineId: String): Result<Unit> {
         var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/medicines/$medicineId"
         return try {
@@ -380,6 +432,7 @@ class RenokoFirestoreRepository(private val db: FirebaseFirestore) {
             val ref = userDoc(uid).collection("doses").document(id)
             path = ref.path
             val safeState = if (state in listOf("open", "taken", "skipped")) state else "open"
+            val previousState = runCatching { ref.get().await().getString("state") }.getOrNull()
             val payload = mutableMapOf<String, Any?>(
                 "medicineId" to medicineId,
                 "date" to date,
@@ -392,6 +445,28 @@ class RenokoFirestoreRepository(private val db: FirebaseFirestore) {
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             ref.set(payload).await()
+
+            // When a scheduled dose transitions into "taken", decrement prescribed pillsLeft.
+            // If pillsLeft hits 0, automatically turn reminders off so the finished course stays quiet.
+            if (safeState == "taken" && previousState != "taken") {
+                runCatching {
+                    val medRef = userDoc(uid).collection("medicines").document(medicineId)
+                    val medSnap = medRef.get().await()
+                    val med = medSnap.toObject(MedicineRecord::class.java)
+                    val currentPills = med?.pillsLeft
+                    if (med != null && currentPills != null && currentPills > 0) {
+                        val nextPills = (currentPills - med.doseUnitCount()).coerceAtLeast(0)
+                        val updates = mutableMapOf<String, Any>(
+                            "pillsLeft" to nextPills,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                        if (nextPills == 0) {
+                            updates["remindersOn"] = false
+                        }
+                        medRef.update(updates).await()
+                    }
+                }
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

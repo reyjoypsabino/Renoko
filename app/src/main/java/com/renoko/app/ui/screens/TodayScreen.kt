@@ -105,20 +105,23 @@ fun TodayScreen(
     }
     val greetingTitle = if (displayName.isNotBlank()) "$greeting, $displayName" else greeting
 
+    val completedMedicines = remember(uiState.medicines, uiState.doseRecords) {
+        uiState.medicines.filter { it.isCourseCompleted(uiState.doseRecords) }
+    }
     val doses = uiState.todaySchedule
     val nextDose = doses.firstOrNull { it.status == DoseStatus.NEXT || it.status == DoseStatus.MISSED }
     val takenCount = doses.count { it.status == DoseStatus.TAKEN }
     val greetingSubtitle = when {
         uiState.medicines.isEmpty() -> "Add your first medicine and Renoko will keep your day on track."
+        doses.isEmpty() && completedMedicines.isNotEmpty() ->
+            "You have completed your prescribed medicines."
         doses.isEmpty() -> "No medicines are scheduled for today."
         takenCount == doses.size -> "All done for today. Nice work."
         else -> "$takenCount of ${doses.size} doses taken today."
     }
 
     val latestBp = uiState.vitals.firstOrNull { it.type == "blood-pressure" }
-    val nextCheckup = uiState.appointments.firstOrNull {
-        (it.startsAt?.toDate()?.time ?: 0L) >= System.currentTimeMillis()
-    }
+    val nextCheckup = uiState.appointments.firstOrNull { !it.isPast() }
 
     LazyColumn(
         modifier = Modifier
@@ -265,12 +268,64 @@ fun TodayScreen(
                         modifier = Modifier.testTag("today_add_medicine_button")
                     )
                 }
+            } else if (completedMedicines.isNotEmpty()) {
+                EmptyStateCard(
+                    mascotRes = R.drawable.mascot_vitals_good,
+                    title = "Prescribed course completed",
+                    description = "You have already consumed all prescribed doses of ${completedMedicines.joinToString { it.name }}."
+                ) {
+                    RenokoButton(
+                        label = "View completed meds",
+                        variant = RenokoButtonStyle.OUTLINED,
+                        block = true,
+                        onClick = onNavigateToMeds,
+                        modifier = Modifier.testTag("today_view_completed_meds_button")
+                    )
+                }
             } else {
                 EmptyStateCard(
                     mascotRes = R.drawable.mascot_default,
                     title = "Nothing due today",
                     description = "None of your medicines are scheduled for today."
                 )
+            }
+        }
+
+        if (doses.isNotEmpty() && completedMedicines.isNotEmpty()) {
+            item {
+                RenokoCard(
+                    modifier = Modifier
+                        .clickable(onClick = onNavigateToMeds)
+                        .testTag("today_completed_meds_banner")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = RenokoIcons.CheckCircle,
+                            contentDescription = null,
+                            tint = ext.success,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Prescription completed",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ext.success
+                            )
+                            Text(
+                                text = "You have finished all prescribed doses of ${completedMedicines.joinToString { it.name }}.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
             }
         }
 

@@ -90,6 +90,7 @@ import com.renoko.app.ui.components.openAppLocationSettings
 import com.renoko.app.ui.components.openClinicsInMaps
 import com.renoko.app.ui.components.openLocationSettings
 import com.renoko.app.ui.components.resolveCurrentDeviceLocation
+import com.renoko.app.data.BleMeasurementType
 import com.renoko.app.data.BleWatchUiState
 import com.renoko.app.data.DiscoveredBleWatch
 import com.renoko.app.ui.components.smartwatchSummarySubtitle
@@ -536,6 +537,8 @@ fun ProfileScreen(
     onConnectBleWatch: (DiscoveredBleWatch) -> Unit = {},
     onDisconnectBleWatch: () -> Unit = {},
     onSaveLiveBleHeartRate: () -> Unit = {},
+    onTriggerBleMeasurement: (BleMeasurementType) -> Unit = {},
+    onStopBleMeasurement: () -> Unit = {},
     updateState: AppUpdateUiState = AppUpdateUiState.Idle,
     configuredUpdateRepo: String = "",
     onCheckForUpdates: () -> Unit = {},
@@ -956,7 +959,9 @@ fun ProfileScreen(
             onStopBleScan = onStopBleScan,
             onConnectBleWatch = onConnectBleWatch,
             onDisconnectBleWatch = onDisconnectBleWatch,
-            onSaveLiveBleHeartRate = onSaveLiveBleHeartRate
+            onSaveLiveBleHeartRate = onSaveLiveBleHeartRate,
+            onTriggerBleMeasurement = onTriggerBleMeasurement,
+            onStopBleMeasurement = onStopBleMeasurement
         )
     }
 

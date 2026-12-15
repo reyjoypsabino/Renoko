@@ -767,7 +767,9 @@ private fun AuthenticatedRenokoApp(
                     onStopBleScan = { viewModel.stopBleWatchScan() },
                     onConnectBleWatch = { viewModel.connectBleWatch(it) },
                     onDisconnectBleWatch = { viewModel.disconnectBleWatch() },
-                    onSaveLiveBleHeartRate = { viewModel.saveLiveBleHeartRate() },
+                    onSaveLiveBleHeartRate = { viewModel.saveLiveBleVitals() },
+                    onTriggerBleMeasurement = { viewModel.triggerBleMeasurement(it) },
+                    onStopBleMeasurement = { viewModel.stopBleMeasurement() },
                     updateState = updateState,
                     configuredUpdateRepo = configuredUpdateRepo,
                     onCheckForUpdates = { viewModel.checkForUpdates(manual = true) },
@@ -856,7 +858,24 @@ private fun AuthenticatedRenokoApp(
                             viewModel.addAppointment(doctor, reason, place, startsAt, reminder, onDone)
                         },
                         onDeleteAppointment = { viewModel.deleteAppointment(it) },
-                        onOpenRenokoPlus = { showRenokoPlus = true }
+                        onOpenRenokoPlus = { showRenokoPlus = true },
+                        onMarkMedicineCompleted = { viewModel.markMedicineCompleted(it) },
+                        onRefillMedicine = { id, pills, days -> viewModel.refillMedicine(id, pills, days) },
+                        onClearPastAppointments = { viewModel.clearPastAppointments() },
+                        onAddMedicineWithEndDate = { name, strength, form, amount, food, times, pillsLeft, notes, endDate, onDone ->
+                            viewModel.addMedicine(
+                                name = name,
+                                strength = strength,
+                                form = form,
+                                amount = amount,
+                                food = food,
+                                times = times,
+                                pillsLeft = pillsLeft,
+                                notes = notes,
+                                endDate = endDate,
+                                onDone = onDone
+                            )
+                        }
                     )
 
                     RenokoTab.ASK -> AskScreen(
@@ -896,7 +915,9 @@ private fun AuthenticatedRenokoApp(
                         onStopBleScan = { viewModel.stopBleWatchScan() },
                         onConnectBleWatch = { viewModel.connectBleWatch(it) },
                         onDisconnectBleWatch = { viewModel.disconnectBleWatch() },
-                        onSaveLiveBleHeartRate = { viewModel.saveLiveBleHeartRate() },
+                        onSaveLiveBleHeartRate = { viewModel.saveLiveBleVitals() },
+                        onTriggerBleMeasurement = { viewModel.triggerBleMeasurement(it) },
+                        onStopBleMeasurement = { viewModel.stopBleMeasurement() },
                         onAskRenoko = { prompt -> askRenokoFrom("Vitals", prompt) },
                         onAddBloodPressure = { sys, dia, pulse, onDone ->
                             viewModel.addBloodPressure(sys, dia, pulse, onDone)

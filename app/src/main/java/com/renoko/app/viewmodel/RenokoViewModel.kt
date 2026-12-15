@@ -16,6 +16,7 @@ import com.renoko.app.data.DoseRecord
 import com.renoko.app.data.DoseScheduler
 import com.renoko.app.data.DoseStatus
 import com.renoko.app.data.EmergencyInfo
+import com.renoko.app.data.BleMeasurementType
 import com.renoko.app.data.BleWatchManager
 import com.renoko.app.data.BleWatchUiState
 import com.renoko.app.data.DiscoveredBleWatch
@@ -95,6 +96,8 @@ data class SmartwatchSyncUiState(
     val isSyncing: Boolean = false,
     val lastSyncedAtMs: Long? = null,
     val lastSyncMessage: String? = null,
+    val lastSyncedCountsByType: Map<String, Int> = emptyMap(),
+    val missingVitalsHint: String? = null,
     val syncError: String? = null
 ) {
     val availability: HealthConnectAvailability get() = status.availability
@@ -151,6 +154,7 @@ class RenokoViewModel(
     private var guidanceJob: Job? = null
     private var guidanceLoadedOnce = false
     private var smartwatchAutoSyncedOnce = false
+    private val autoCleanedAppointmentIds = mutableSetOf<String>()
 
     private fun resolveActiveUpdateRepo(): String {
         val buildRepo = AppUpdateChecker.normalizeRepoSlug(BuildConfig.UPDATE_REPO)
@@ -219,6 +223,18 @@ class RenokoViewModel(
                 if (!smartwatchAutoSyncedOnce && state.profile.onboardedAt != null) {
                     smartwatchAutoSyncedOnce = true
                     refreshSmartwatchStatus(autoSyncIfConnected = true)
+                }
+                val nowMs = System.currentTimeMillis()
+                val expiredAppointments = state.appointments.filter { appt ->
+                    appt.id.isNotBlank() &&
+                        appt.isPast(nowMs) &&
+                        appt.id !in autoCleanedAppointmentIds
+                }
+                if (expiredAppointments.isNotEmpty()) {
+                    expiredAppointments.forEach { appt ->
+                        autoCleanedAppointmentIds += appt.id
+                        launch { repository.deleteAppointment(appt.id) }
+                    }
                 }
             }
         }
@@ -307,35 +323,97 @@ class RenokoViewModel(
 
     fun disconnectBleWatch() = bleWatchManager.disconnect()
 
-    fun saveLiveBleHeartRate() {
+    fun triggerBleMeasurement(type: BleMeasurementType) = bleWatchManager.triggerMeasurement(type)
+
+    fun stopBleMeasurement() = bleWatchManager.stopActiveMeasurement()
+
+    fun saveLiveBleHeartRate() = saveLiveBleVitals()
+
+    fun saveLiveBleVitals() {
         val snapshot = bleWatchState.value
-        val bpm = snapshot.liveHeartRateBpm ?: return
-        if (snapshot.isSavingReading) return
+        if (!snapshot.hasAnyLiveVital || snapshot.isSavingReading) return
         val watchName = snapshot.connectedWatchName?.trim()?.takeIf { it.isNotEmpty() } ?: "Smartwatch"
         val nowMs = System.currentTimeMillis()
-        bleWatchManager.setSavingState(saving = true, error = null)
-        viewModelScope.launch {
-            val reading = SyncedDeviceVital(
-                docId = "ble_hr_${nowMs / 1000L}",
+        val epochSec = nowMs / 1000L
+        val sourceLabel = "$watchName (Bluetooth)"
+
+        val toSave = mutableListOf<SyncedDeviceVital>()
+        val summaryParts = mutableListOf<String>()
+
+        snapshot.liveHeartRateBpm?.let { bpm ->
+            toSave += SyncedDeviceVital(
+                docId = "ble_hr_$epochSec",
                 type = "heart-rate",
                 value = bpm.toDouble(),
                 unit = "bpm",
                 measuredAtEpochMs = nowMs,
-                sourceLabel = "$watchName (Bluetooth)"
+                sourceLabel = sourceLabel
             )
+            summaryParts += "$bpm bpm"
+        }
+        snapshot.liveSpO2Percent?.let { spo2 ->
+            toSave += SyncedDeviceVital(
+                docId = "ble_spo2_$epochSec",
+                type = "blood-oxygen",
+                value = spo2,
+                unit = "%",
+                measuredAtEpochMs = nowMs,
+                sourceLabel = sourceLabel
+            )
+            summaryParts += "SpO2 ${if (spo2 % 1.0 == 0.0) spo2.toInt().toString() else spo2.toString()}%"
+        }
+        if (snapshot.liveBpSystolic != null && snapshot.liveBpDiastolic != null) {
+            toSave += SyncedDeviceVital(
+                docId = "ble_bp_$epochSec",
+                type = "blood-pressure",
+                systolic = snapshot.liveBpSystolic,
+                diastolic = snapshot.liveBpDiastolic,
+                unit = "mmHg",
+                measuredAtEpochMs = nowMs,
+                sourceLabel = sourceLabel
+            )
+            summaryParts += "BP ${snapshot.liveBpSystolic}/${snapshot.liveBpDiastolic}"
+        }
+        snapshot.liveWeightKg?.let { kg ->
+            toSave += SyncedDeviceVital(
+                docId = "ble_wt_$epochSec",
+                type = "weight",
+                value = kg,
+                unit = "kg",
+                measuredAtEpochMs = nowMs,
+                sourceLabel = sourceLabel
+            )
+            summaryParts += "$kg kg"
+        }
+        snapshot.liveGlucoseMgDl?.let { mgDl ->
+            toSave += SyncedDeviceVital(
+                docId = "ble_bg_$epochSec",
+                type = "blood-sugar",
+                value = mgDl,
+                unit = "mg/dL",
+                measuredAtEpochMs = nowMs,
+                sourceLabel = sourceLabel
+            )
+            summaryParts += "${if (mgDl % 1.0 == 0.0) mgDl.toInt().toString() else mgDl.toString()} mg/dL"
+        }
+
+        if (toSave.isEmpty()) return
+
+        bleWatchManager.setSavingState(saving = true, error = null)
+        viewModelScope.launch {
             val existingIds = uiState.value.vitals.map { it.id }.toSet()
-            repository.saveDeviceVitals(listOf(reading), existingIds)
+            repository.saveDeviceVitals(toSave, existingIds)
                 .onSuccess {
                     bleWatchManager.setSavingState(
                         saving = false,
-                        message = "Saved $bpm bpm from $watchName to your Vitals.",
+                        message = "Saved ${summaryParts.joinToString(", ")} from $watchName to your Vitals.",
                         error = null
                     )
                 }
                 .onFailure { err ->
                     bleWatchManager.setSavingState(
                         saving = false,
-                        error = err.localizedMessage ?: "Could not save heart-rate reading."
+                        error = err.localizedMessage ?: "Could not save smartwatch readings."
                     )
                 }
         }
@@ -398,7 +476,7 @@ class RenokoViewModel(
                 return@launch
             }
 
-            val readResult = healthConnectManager.readRecentVitals(daysBack = 14L)
+            val readResult = healthConnectManager.readRecentVitals(daysBack = 30L)
             val readings = readResult.getOrElse { err ->
                 _smartwatchState.update {
                     it.copy(
@@ -409,13 +487,29 @@ class RenokoViewModel(
                 return@launch
             }
 
+            val countsByType = readings.groupingBy { it.type }.eachCount()
+            val spo2Permission = HealthConnectManager.VITAL_PERMISSIONS
+                .firstOrNull { it.vitalType == "blood-oxygen" }?.permission
+            val spo2Allowed = spo2Permission != null && spo2Permission in status.grantedPermissions
+            val spo2Count = countsByType["blood-oxygen"] ?: 0
+
+            val missingHint = when {
+                spo2Allowed && spo2Count == 0 ->
+                    "No SpO2 (blood oxygen) readings were found in Health Connect. On Aolon Curve / Da Fit watches, check Health Connect → App permissions → Da Fit and allow Oxygen saturation—or use the Bluetooth tab's Measure SpO2 button (some Da Fit versions only export Heart rate & Steps)."
+                !spo2Allowed && status.hasAnyPermission ->
+                    "Blood oxygen (SpO2) read permission is off. Tap Allow all vitals to let Renoko read SpO2 from Health Connect."
+                else -> null
+            }
+
             if (readings.isEmpty()) {
                 _smartwatchState.update {
                     it.copy(
                         isSyncing = false,
                         lastSyncedAtMs = System.currentTimeMillis(),
+                        lastSyncedCountsByType = emptyMap(),
+                        missingVitalsHint = missingHint,
                         lastSyncMessage = if (silentIfNoNew) null else {
-                            "Connected to Health Connect. No smartwatch vital readings found in the last 14 days yet."
+                            "Connected to Health Connect. No smartwatch vital readings were found in the last 30 days yet."
                         }
                     )
                 }
@@ -425,16 +519,25 @@ class RenokoViewModel(
             val existingIds = uiState.value.vitals.map { it.id }.toSet()
             val saveResult = repository.saveDeviceVitals(readings, existingIds)
             saveResult.onSuccess { importedCount ->
+                val breakdown = buildList {
+                    countsByType["heart-rate"]?.let { add("Heart rate: $it") }
+                    countsByType["blood-oxygen"]?.let { add("SpO2: $it") }
+                    countsByType["blood-pressure"]?.let { add("BP: $it") }
+                    countsByType["weight"]?.let { add("Weight: $it") }
+                    countsByType["blood-sugar"]?.let { add("Blood sugar: $it") }
+                }.joinToString(" · ")
                 val message = when {
-                    importedCount == 1 -> "Synced 1 new vital reading from your smartwatch."
-                    importedCount > 1 -> "Synced $importedCount new vital readings from your smartwatch."
+                    importedCount == 1 -> "Synced 1 new reading ($breakdown)."
+                    importedCount > 1 -> "Synced $importedCount new readings ($breakdown)."
                     silentIfNoNew -> null
-                    else -> "Your smartwatch vitals are already up to date."
+                    else -> "Up to date ($breakdown found in Health Connect)."
                 }
                 _smartwatchState.update {
                     it.copy(
                         isSyncing = false,
                         lastSyncedAtMs = System.currentTimeMillis(),
+                        lastSyncedCountsByType = countsByType,
+                        missingVitalsHint = missingHint,
                         lastSyncMessage = message,
                         syncError = null
                     )
@@ -574,6 +677,23 @@ class RenokoViewModel(
         }
     }
 
+    fun markMedicineCompleted(medicineId: String) {
+        viewModelScope.launch {
+            repository.markMedicineCompleted(medicineId)
+                .onFailure { _actionError.value = it.localizedMessage ?: "Could not mark medicine as completed." }
+        }
+    }
+
+    fun refillMedicine(medicineId: String, pillsLeft: Int?, durationDays: Int? = null) {
+        val endDate = durationDays?.takeIf { it > 0 }?.let {
+            LocalDate.now().plusDays((it - 1).coerceAtLeast(0).toLong()).toString()
+        }
+        viewModelScope.launch {
+            repository.refillMedicine(medicineId, pillsLeft, endDate)
+                .onFailure { _actionError.value = it.localizedMessage ?: "Could not restart prescription." }
+        }
+    }
+
     fun deleteMedicine(medicineId: String) {
         viewModelScope.launch {
             repository.deleteMedicine(medicineId)
@@ -600,6 +720,18 @@ class RenokoViewModel(
         viewModelScope.launch {
             repository.deleteAppointment(id)
                 .onFailure { _actionError.value = it.localizedMessage ?: "Could not remove check-up." }
+        }
+    }
+
+    fun clearPastAppointments() {
+        val nowMs = System.currentTimeMillis()
+        val pastIds = uiState.value.appointments.filter { it.id.isNotBlank() && it.isPast(nowMs) }.map { it.id }
+        if (pastIds.isEmpty()) return
+        viewModelScope.launch {
+            pastIds.forEach { id ->
+                repository.deleteAppointment(id)
+                    .onFailure { _actionError.value = it.localizedMessage ?: "Could not remove past check-up." }
+            }
         }
     }
 

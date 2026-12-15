@@ -9,7 +9,11 @@ import com.renoko.app.data.DoseRecord
 import com.renoko.app.data.DoseScheduler
 import com.renoko.app.data.DoseStatus
 import com.renoko.app.data.EmergencyDirectory
+import com.renoko.app.data.BleDeviceCategory
+import com.renoko.app.data.BleMeasurementType
 import com.renoko.app.data.BleWatchManager
+import com.renoko.app.data.CompanionDeviceCategory
+import com.renoko.app.data.CrrepaVitalPacket
 import com.renoko.app.data.HealthConnectAvailability
 import com.renoko.app.data.HealthConnectManager
 import com.renoko.app.data.HealthConnectStatus
@@ -382,5 +386,262 @@ class RenokoCoreLogicTest {
         assertEquals("Aolon / FitCloudPro", HealthConnectManager.friendlySourceNameForPackage("com.topstep.fitcloudpro"))
         assertEquals("Aolon / GloryFit", HealthConnectManager.friendlySourceNameForPackage("com.yc.gloryfit"))
         assertEquals("Aolon Watch", HealthConnectManager.friendlySourceNameForPackage("com.aolon.app"))
+    }
+
+    @Test
+    fun `ble multi-vital decoders parse standard PLX SpO2 BP Weight and Aolon Crrepa packets`() {
+        // Bluetooth SIG Pulse Oximeter (0x2A5F): flags=0x00, SpO2=98 (SFLOAT 0x0062), Pulse=72 (SFLOAT 0x0048)
+        val plx = BleWatchManager.parsePulseOximeterMeasurement(
+            byteArrayOf(0x00, 0x62, 0x00, 0x48, 0x00)
+        )
+        assertNotNull(plx)
+        assertEquals(98.0, plx!!.spo2Percent, 0.01)
+        assertEquals(72, plx.pulseBpm)
+
+        // Bluetooth SIG Blood Pressure (0x2A35): flags=0x04 (mmHg + pulse), sys=122, dia=78, map=93, pulse=70
+        val bp = BleWatchManager.parseBloodPressureMeasurement(
+            byteArrayOf(
+                0x04,
+                122.toByte(), 0x00,
+                78.toByte(), 0x00,
+                93.toByte(), 0x00,
+                70.toByte(), 0x00
+            )
+        )
+        assertNotNull(bp)
+        assertEquals(122, bp!!.systolic)
+        assertEquals(78, bp.diastolic)
+        assertEquals(70, bp.pulseBpm)
+
+        // Bluetooth SIG Weight Scale (0x2A9D): flags=0x00 (SI 0.005 kg), raw=13600 (0x3520) -> 68.0 kg
+        val weight = BleWatchManager.parseWeightMeasurement(
+            byteArrayOf(0x00, 0x20, 0x35)
+        )
+        assertNotNull(weight)
+        assertEquals(68.0, weight!!, 0.01)
+
+        // Aolon / Da Fit / Crrepa command builder & response packets
+        val startSpo2Cmd = BleWatchManager.buildCrrepaMeasureCommand(BleMeasurementType.SPO2, start = true)
+        assertEquals(6, startSpo2Cmd.size)
+        assertEquals(0xFE, startSpo2Cmd[0].toInt() and 0xFF)
+        assertEquals(0xEA, startSpo2Cmd[1].toInt() and 0xFF)
+        assertEquals(0x6B, startSpo2Cmd[4].toInt() and 0xFF)
+        assertEquals(0x00, startSpo2Cmd[5].toInt() and 0xFF)
+
+        val spo2Packet = BleWatchManager.parseCrrepaPacket(
+            byteArrayOf(0xFE.toByte(), 0xEA.toByte(), 0x10, 0x06, 0x6B, 98.toByte())
+        )
+        assertEquals(CrrepaVitalPacket.BloodOxygen(98.0), spo2Packet)
+
+        // Zero / measuring sentinel packet should be ignored
+        assertNull(
+            BleWatchManager.parseCrrepaPacket(
+                byteArrayOf(0xFE.toByte(), 0xEA.toByte(), 0x10, 0x06, 0x6B, 0x00)
+            )
+        )
+
+        val bpPacket = BleWatchManager.parseCrrepaPacket(
+            byteArrayOf(0xFE.toByte(), 0xEA.toByte(), 0x10, 0x07, 0x68, 118.toByte(), 76.toByte())
+        )
+        assertEquals(CrrepaVitalPacket.BloodPressure(118, 76), bpPacket)
+
+        val hrPacket = BleWatchManager.parseCrrepaPacket(
+            byteArrayOf(0xFE.toByte(), 0xEA.toByte(), 0x10, 0x06, 0x6F, 75.toByte())
+        )
+        assertEquals(CrrepaVitalPacket.HeartRate(75), hrPacket)
+
+        // Health Connect SpO2 percentage normalization (standard 0..100 and fractional 0.5..1.0)
+        assertEquals(98.0, HealthConnectManager.normalizeSpO2Percentage(98.0)!!, 0.01)
+        assertEquals(97.5, HealthConnectManager.normalizeSpO2Percentage(0.975)!!, 0.01)
+        assertNull(HealthConnectManager.normalizeSpO2Percentage(12.0))
+    }
+
+    @Test
+    fun `prescription completion detects consumed pills expired end date and final-day taken doses`() {
+        val today = LocalDate.of(2026, 12, 15)
+
+        val consumedMeds = MedicineRecord(
+            id = "m_amlo",
+            name = "Amlodipine",
+            strength = "5 mg",
+            amount = "1 tablet",
+            times = listOf("08:00"),
+            pillsLeft = 0
+        )
+        assertTrue(consumedMeds.isCourseCompleted(emptyList(), today))
+        assertEquals("All prescribed doses consumed", consumedMeds.completionReason(emptyList(), today))
+
+        val expiredCourse = MedicineRecord(
+            id = "m_amox",
+            name = "Amoxicillin",
+            strength = "500 mg",
+            amount = "2 capsules",
+            times = listOf("08:00", "20:00"),
+            startDate = "2026-12-01",
+            endDate = "2026-12-10",
+            pillsLeft = 4
+        )
+        assertEquals(2, expiredCourse.doseUnitCount())
+        assertTrue(expiredCourse.isCourseCompleted(emptyList(), today))
+        assertEquals("Prescribed course completed", expiredCourse.completionReason(emptyList(), today))
+
+        val lastDayMed = MedicineRecord(
+            id = "m_last",
+            name = "Losartan",
+            strength = "50 mg",
+            times = listOf("08:00"),
+            startDate = "2026-12-01",
+            endDate = "2026-12-15",
+            pillsLeft = 1
+        )
+        assertFalse(lastDayMed.isCourseCompleted(emptyList(), today))
+        val takenToday = listOf(
+            DoseRecord(
+                id = DoseScheduler.doseId("m_last", today.toString(), "08:00"),
+                medicineId = "m_last",
+                date = today.toString(),
+                time = "08:00",
+                state = "taken"
+            )
+        )
+        assertTrue(lastDayMed.isCourseCompleted(takenToday, today))
+        assertEquals("Prescribed course completed", lastDayMed.completionReason(takenToday, today))
+
+        // DoseScheduler omits open upcoming slots when pillsLeft == 0 while retaining today's taken dose
+        val amloTwiceDaily = consumedMeds.copy(times = listOf("08:00", "20:00"))
+        val amloTakenMorning = listOf(
+            DoseRecord(
+                id = DoseScheduler.doseId("m_amlo", today.toString(), "08:00"),
+                medicineId = "m_amlo",
+                date = today.toString(),
+                time = "08:00",
+                state = "taken"
+            )
+        )
+        val schedule = DoseScheduler.buildTodaySchedule(
+            medicines = listOf(amloTwiceDaily),
+            records = amloTakenMorning,
+            today = today,
+            now = LocalTime.of(10, 0)
+        )
+        assertEquals(1, schedule.size)
+        assertEquals(DoseStatus.TAKEN, schedule.first().status)
+    }
+
+    @Test
+    fun `reminder scheduler skips completed prescriptions and past check-ups`() {
+        val zone = java.time.ZoneId.of("UTC")
+        val now = LocalDate.of(2026, 12, 15).atTime(10, 0).atZone(zone).toInstant().toEpochMilli()
+        val pastVisit = LocalDate.of(2026, 12, 14).atTime(9, 0).atZone(zone).toInstant()
+        val futureVisit = LocalDate.of(2026, 12, 17).atTime(15, 0).atZone(zone).toInstant()
+
+        val pastAppt = AppointmentRecord(
+            id = "a_past",
+            doctor = "Dr. Reyes",
+            startsAt = Timestamp(java.util.Date.from(pastVisit)),
+            reminder = "1d"
+        )
+        val futureAppt = AppointmentRecord(
+            id = "a_future",
+            doctor = "Dr. Santos",
+            startsAt = Timestamp(java.util.Date.from(futureVisit)),
+            reminder = "1d"
+        )
+        assertTrue(pastAppt.isPast(now))
+        assertFalse(futureAppt.isPast(now))
+
+        val completedByPills = MedicineRecord(
+            id = "m_done_pills",
+            name = "Amlodipine",
+            times = listOf("20:00"),
+            remindersOn = true,
+            pillsLeft = 0
+        )
+        val completedByDate = MedicineRecord(
+            id = "m_done_date",
+            name = "Amoxicillin",
+            times = listOf("20:00"),
+            remindersOn = true,
+            startDate = "2026-12-01",
+            endDate = "2026-12-12"
+        )
+        val activeMed = MedicineRecord(
+            id = "m_active",
+            name = "Metformin",
+            times = listOf("20:00"),
+            remindersOn = true,
+            pillsLeft = 10
+        )
+
+        val planned = RenokoReminderScheduler.buildUpcomingReminders(
+            medicines = listOf(completedByPills, completedByDate, activeMed),
+            doseRecords = emptyList(),
+            appointments = listOf(pastAppt, futureAppt),
+            nowMillis = now,
+            zoneId = zone
+        )
+
+        assertFalse(planned.any { it.id.contains("m_done_pills") || it.id.contains("m_done_date") })
+        assertFalse(planned.any { it.id.contains("a_past") })
+        assertTrue(planned.any { it.id.contains("m_active") })
+        assertTrue(planned.any { it.id.contains("a_future") })
+    }
+
+    @Test
+    fun `ble classifier and companion guides cover BP cuffs scales glucometers and all major smartwatches`() {
+        // Blood pressure cuffs by service UUID and by brand/model name
+        assertEquals(
+            BleDeviceCategory.BP_CUFF,
+            BleWatchManager.classifyBleDevice("OMRON HEM-7156T", listOf(BleWatchManager.BLOOD_PRESSURE_SERVICE_UUID))
+        )
+        assertEquals(
+            BleDeviceCategory.BP_CUFF,
+            BleWatchManager.classifyBleDevice("Beurer BM57")
+        )
+        assertEquals(
+            BleDeviceCategory.BP_CUFF,
+            BleWatchManager.classifyBleDevice("Microlife BP B3")
+        )
+        assertEquals(
+            BleDeviceCategory.PULSE_OXIMETER,
+            BleWatchManager.classifyBleDevice("Jumper JPD-500F Oximeter")
+        )
+        assertEquals(
+            BleDeviceCategory.WEIGHT_SCALE,
+            BleWatchManager.classifyBleDevice("RENPHO Smart Scale")
+        )
+        assertEquals(
+            BleDeviceCategory.GLUCOMETER,
+            BleWatchManager.classifyBleDevice("Accu-Chek Guide")
+        )
+        assertEquals(
+            BleDeviceCategory.SMARTWATCH,
+            BleWatchManager.classifyBleDevice("Galaxy Watch6")
+        )
+        assertEquals(
+            BleDeviceCategory.SMARTWATCH,
+            BleWatchManager.classifyBleDevice("Garmin Venu 3")
+        )
+
+        // Bluetooth SIG Glucose Measurement (0x2A18): flags=0x02 (concentration present, kg/L), SFLOAT 105 * 10^-5 kg/L = 105.0 mg/dL
+        // SFLOAT mantissa=105 (0x069), exponent=-5 (0xB -> 1011b): 0xB069 -> low=0x69, high=0xB0
+        val glucosePacket = byteArrayOf(
+            0x02, // flags
+            0x01, 0x00, // seq
+            0xEA.toByte(), 0x07, 0x0C, 0x0F, 0x08, 0x1E, 0x00, // base time (7 bytes)
+            0x69, 0xB0.toByte() // 105e-5 kg/L = 105 mg/dL
+        )
+        assertEquals(105.0, BleWatchManager.parseGlucoseMeasurement(glucosePacket)!!, 0.1)
+
+        // Health Connect guides include both BP cuffs and major smartwatches (not just Aolon)
+        val cuffGuides = HealthConnectManager.WATCH_COMPANION_GUIDES.filter { it.category == CompanionDeviceCategory.BP_CUFF }
+        val watchGuides = HealthConnectManager.WATCH_COMPANION_GUIDES.filter { it.category == CompanionDeviceCategory.SMARTWATCH }
+        assertTrue(cuffGuides.any { it.id == "omron" })
+        assertTrue(cuffGuides.any { it.id == "withings" })
+        assertTrue(cuffGuides.any { it.id == "beurer_microlife" })
+        assertTrue(watchGuides.any { it.id == "samsung_health" })
+        assertTrue(watchGuides.any { it.id == "fitbit_pixel" })
+        assertTrue(watchGuides.any { it.id == "garmin" })
+        assertTrue(watchGuides.any { it.id == "dafit" })
     }
 }

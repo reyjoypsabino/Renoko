@@ -247,42 +247,55 @@ object RenokoReminderScheduler {
         // 1. Medicine dose reminders (today + tomorrow so overnight/closed-app alarms fire reliably)
         for (med in medicines) {
             if (!med.remindersOn || med.id.isBlank()) continue
+            if (med.isCourseCompleted(doseRecords, today)) continue
+            val endStr = med.endDate?.trim().orEmpty()
+            val startStr = med.startDate.trim()
+            val activeToday = (startStr.isEmpty() || startStr <= todayStr) &&
+                (endStr.isEmpty() || endStr >= todayStr)
+            val activeTomorrow = (startStr.isEmpty() || startStr <= tomorrowStr) &&
+                (endStr.isEmpty() || endStr >= tomorrowStr) &&
+                (med.pillsLeft == null || med.pillsLeft > 0)
+
             val uniqueTimes = med.times.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
             for (timeStr in uniqueTimes) {
                 val localTime = parseHhMm(timeStr) ?: continue
 
                 // Today's slot
-                val todayRecord = todayDoseByKey["${med.id}_$timeStr"]
-                val todayState = todayRecord?.state
-                if (todayState != "taken" && todayState != "skipped") {
-                    val snoozedMillis = todayRecord?.snoozedUntil?.toDate()?.time
-                    val scheduledTodayMillis = today.atTime(localTime).atZone(zoneId).toInstant().toEpochMilli()
-                    val triggerToday = when {
-                        snoozedMillis != null && snoozedMillis > nowMillis -> snoozedMillis
-                        scheduledTodayMillis > nowMillis -> scheduledTodayMillis
-                        else -> null
-                    }
-                    if (triggerToday != null) {
-                        planned += ScheduledReminderAlarm(
-                            id = "med_${med.id}_${todayStr}_$timeStr",
-                            kind = KIND_MEDICINE,
-                            triggerAtMillis = triggerToday,
-                            repeatDaily = true,
-                            timeHhMm = timeStr
-                        )
+                if (activeToday) {
+                    val todayRecord = todayDoseByKey["${med.id}_$timeStr"]
+                    val todayState = todayRecord?.state
+                    if (todayState != "taken" && todayState != "skipped") {
+                        val snoozedMillis = todayRecord?.snoozedUntil?.toDate()?.time
+                        val scheduledTodayMillis = today.atTime(localTime).atZone(zoneId).toInstant().toEpochMilli()
+                        val triggerToday = when {
+                            snoozedMillis != null && snoozedMillis > nowMillis -> snoozedMillis
+                            scheduledTodayMillis > nowMillis -> scheduledTodayMillis
+                            else -> null
+                        }
+                        if (triggerToday != null) {
+                            planned += ScheduledReminderAlarm(
+                                id = "med_${med.id}_${todayStr}_$timeStr",
+                                kind = KIND_MEDICINE,
+                                triggerAtMillis = triggerToday,
+                                repeatDaily = true,
+                                timeHhMm = timeStr
+                            )
+                        }
                     }
                 }
 
                 // Tomorrow's slot (guaranteed even if user doesn't reopen the app overnight)
-                val scheduledTomorrowMillis = tomorrow.atTime(localTime).atZone(zoneId).toInstant().toEpochMilli()
-                if (scheduledTomorrowMillis > nowMillis) {
-                    planned += ScheduledReminderAlarm(
-                        id = "med_${med.id}_${tomorrowStr}_$timeStr",
-                        kind = KIND_MEDICINE,
-                        triggerAtMillis = scheduledTomorrowMillis,
-                        repeatDaily = true,
-                        timeHhMm = timeStr
-                    )
+                if (activeTomorrow) {
+                    val scheduledTomorrowMillis = tomorrow.atTime(localTime).atZone(zoneId).toInstant().toEpochMilli()
+                    if (scheduledTomorrowMillis > nowMillis) {
+                        planned += ScheduledReminderAlarm(
+                            id = "med_${med.id}_${tomorrowStr}_$timeStr",
+                            kind = KIND_MEDICINE,
+                            triggerAtMillis = scheduledTomorrowMillis,
+                            repeatDaily = true,
+                            timeHhMm = timeStr
+                        )
+                    }
                 }
             }
         }
@@ -557,24 +570,6 @@ object RenokoReminderScheduler {
             Log.w(TAG, "Notification permission missing when posting reminder: ${se.message}")
             false
         }
-    }
-
-    private const val TEST_REMINDER_ID = "renoko_test_reminder"
-
-    fun showTestReminderNotification(
-        context: Context,
-        kind: String = KIND_MEDICINE
-    ): Boolean {
-        stopTestReminderNotification(context)
-        return showReminderNotification(
-            context = context,
-            reminderId = TEST_REMINDER_ID,
-            kind = kind
-        )
-    }
-
-    fun stopTestReminderNotification(context: Context) {
-        dismissReminderNotification(context, stableRequestCode(TEST_REMINDER_ID))
     }
 
     private fun scheduleSingleAlarm(context: Context, alarm: ScheduledReminderAlarm) {
