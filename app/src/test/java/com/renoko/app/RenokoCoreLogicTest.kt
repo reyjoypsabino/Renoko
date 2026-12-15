@@ -9,6 +9,7 @@ import com.renoko.app.data.DoseRecord
 import com.renoko.app.data.DoseScheduler
 import com.renoko.app.data.DoseStatus
 import com.renoko.app.data.EmergencyDirectory
+import com.renoko.app.data.BleWatchManager
 import com.renoko.app.data.HealthConnectAvailability
 import com.renoko.app.data.HealthConnectManager
 import com.renoko.app.data.HealthConnectStatus
@@ -326,5 +327,60 @@ class RenokoCoreLogicTest {
         assertEquals(KIND_MEDICINE, planned.first().kind)
         assertTrue(planned.any { it.kind == KIND_CHECKUP && it.id.startsWith("appt_a1") })
         assertFalse(planned.any { it.id.contains("m2") || it.id.contains("a2") })
+    }
+
+    @Test
+    fun `checkup reminder falls back to visit time when lead time already elapsed and daily prefix stays canonical`() {
+        val zone = java.time.ZoneId.of("UTC")
+        val now = LocalDate.of(2026, 12, 15).atTime(10, 0).atZone(zone).toInstant().toEpochMilli()
+        val soonVisit = LocalDate.of(2026, 12, 15).atTime(10, 30).atZone(zone).toInstant()
+
+        val planned = RenokoReminderScheduler.buildUpcomingReminders(
+            medicines = emptyList(),
+            doseRecords = emptyList(),
+            appointments = listOf(
+                AppointmentRecord(
+                    id = "a_soon",
+                    doctor = "Dr. Lim",
+                    startsAt = Timestamp(java.util.Date.from(soonVisit)),
+                    reminder = "1h"
+                )
+            ),
+            nowMillis = now,
+            zoneId = zone
+        )
+
+        assertEquals(1, planned.size)
+        assertEquals(KIND_CHECKUP, planned.first().kind)
+        assertEquals(soonVisit.toEpochMilli(), planned.first().triggerAtMillis)
+
+        assertEquals(
+            "med_m1",
+            RenokoReminderScheduler.extractMedicineAlarmPrefix("med_m1_2026-12-15_08:00")
+        )
+        assertEquals(
+            "med_user_med_2",
+            RenokoReminderScheduler.extractMedicineAlarmPrefix("med_user_med_2_2026-12-15_20:30")
+        )
+    }
+
+    @Test
+    fun `ble heart rate decoder parses 8-bit and 16-bit packets and maps Aolon companion packages`() {
+        // 8-bit heart rate measurement (flags bit 0 = 0): 74 bpm
+        assertEquals(74, BleWatchManager.parseHeartRateMeasurement(byteArrayOf(0x00, 74)))
+        // 16-bit heart rate measurement (flags bit 0 = 1): 160 bpm (0x00A0 little-endian)
+        assertEquals(160, BleWatchManager.parseHeartRateMeasurement(byteArrayOf(0x01, 0xA0.toByte(), 0x00)))
+        // Invalid / out-of-range packets rejected
+        assertNull(BleWatchManager.parseHeartRateMeasurement(byteArrayOf(0x00, 10)))
+        assertNull(BleWatchManager.parseHeartRateMeasurement(byteArrayOf(0x01, 74)))
+        // Battery level parsing
+        assertEquals(86, BleWatchManager.parseBatteryLevel(byteArrayOf(86)))
+        assertNull(BleWatchManager.parseBatteryLevel(byteArrayOf(120)))
+
+        // Aolon companion app source names
+        assertEquals("Aolon / Da Fit", HealthConnectManager.friendlySourceNameForPackage("com.crrepa.band.dafit"))
+        assertEquals("Aolon / FitCloudPro", HealthConnectManager.friendlySourceNameForPackage("com.topstep.fitcloudpro"))
+        assertEquals("Aolon / GloryFit", HealthConnectManager.friendlySourceNameForPackage("com.yc.gloryfit"))
+        assertEquals("Aolon Watch", HealthConnectManager.friendlySourceNameForPackage("com.aolon.app"))
     }
 }

@@ -1,8 +1,10 @@
 package com.renoko.app.ui.screens
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -24,9 +26,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -44,6 +48,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.renoko.app.notifications.KIND_CHECKUP
+import com.renoko.app.notifications.KIND_MEDICINE
 import com.renoko.app.notifications.RenokoReminderScheduler
 import com.renoko.app.ui.components.RenokoBanner
 import com.renoko.app.ui.components.RenokoBannerKind
@@ -70,16 +76,55 @@ private fun openAppNotificationSettings(context: Context) {
         .onFailure { runCatching { context.startActivity(detailsIntent) } }
 }
 
+private fun openExactAlarmSettings(context: Context) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val exactAlarmIntent = Intent(
+            Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+            Uri.fromParts("package", context.packageName, null)
+        ).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(exactAlarmIntent) }
+            .onFailure { openAppNotificationSettings(context) }
+    } else {
+        openAppNotificationSettings(context)
+    }
+}
+
+private fun buildRingtonePickerIntent(context: Context): Intent {
+    val currentUri = RenokoReminderScheduler.resolveRingtoneUri(context)
+    val defaultRingtone = runCatching {
+        RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+    }.getOrNull()
+    return Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+        putExtra(
+            RingtoneManager.EXTRA_RINGTONE_TYPE,
+            RingtoneManager.TYPE_RINGTONE or RingtoneManager.TYPE_ALARM
+        )
+        putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Choose reminder ringtone")
+        putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+        putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+        if (defaultRingtone != null) {
+            putExtra(RingtoneManager.EXTRA_RINGTONE_DEFAULT_URI, defaultRingtone)
+        }
+        if (currentUri != null) {
+            putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, currentUri)
+        }
+    }
+}
+
 /**
  * Figma "profile / notifications" matching src/features/profile/notifications-screen.tsx.
- * Manages Android 13+ POST_NOTIFICATIONS runtime permission, live scheduled background alarm count,
- * test notification trigger, lock-screen privacy explanation, and snooze guidance.
+ * Manages Android 13+ POST_NOTIFICATIONS permission, Android 12+ exact alarm timing,
+ * ringtone & vibration alert settings, test triggers for both medicines and check-ups,
+ * lock-screen privacy explanation, and snooze guidance.
  */
 @Composable
 fun NotificationsScreen(
     onBack: () -> Unit,
     onOpenMedicines: () -> Unit,
-    onSyncRemindersNow: () -> Int
+    onSyncRemindersNow: () -> Int,
+    onOpenCheckups: () -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
 
@@ -91,15 +136,28 @@ fun NotificationsScreen(
     var notificationsEnabled by remember {
         mutableStateOf(RenokoReminderScheduler.hasNotificationPermission(context))
     }
+    var exactAlarmsAllowed by remember {
+        mutableStateOf(RenokoReminderScheduler.canScheduleExactAlarms(context))
+    }
     var scheduledCount by remember {
         mutableIntStateOf(RenokoReminderScheduler.getScheduledAlarmCount(context))
     }
+    var alertSettings by remember {
+        mutableStateOf(RenokoReminderScheduler.getAlertSettings(context))
+    }
+    var ringtoneLabel by remember(alertSettings.ringtoneUri) {
+        mutableStateOf(RenokoReminderScheduler.getRingtoneDisplayName(context, alertSettings))
+    }
     var permissionDeniedOnce by remember { mutableStateOf(false) }
     var testNotice by remember { mutableStateOf<String?>(null) }
+    var testAlertActive by remember { mutableStateOf(false) }
 
     val refreshStatus: () -> Unit = {
         val granted = RenokoReminderScheduler.hasNotificationPermission(context)
         notificationsEnabled = granted
+        exactAlarmsAllowed = RenokoReminderScheduler.canScheduleExactAlarms(context)
+        alertSettings = RenokoReminderScheduler.getAlertSettings(context)
+        ringtoneLabel = RenokoReminderScheduler.getRingtoneDisplayName(context, alertSettings)
         scheduledCount = if (granted) {
             onSyncRemindersNow()
         } else {
@@ -124,11 +182,31 @@ fun NotificationsScreen(
             permissionDeniedOnce = false
             notificationsEnabled = true
             scheduledCount = onSyncRemindersNow()
-            testNotice = "Reminders are on. You will be notified even when Renoko is closed."
+            testNotice = "Reminders are on. Your phone will ring and vibrate when a medicine or check-up is due."
         } else {
             permissionDeniedOnce = true
             notificationsEnabled = RenokoReminderScheduler.hasNotificationPermission(context)
             scheduledCount = 0
+        }
+    }
+
+    val ringtonePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            @Suppress("DEPRECATION")
+            val pickedUri: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                result.data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI, Uri::class.java)
+            } else {
+                result.data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+            }
+            val updated = RenokoReminderScheduler.updateAlertSettings(
+                context = context,
+                ringtoneUri = pickedUri?.toString()
+            )
+            alertSettings = updated
+            ringtoneLabel = RenokoReminderScheduler.getRingtoneDisplayName(context, updated)
+            testNotice = "Ringtone updated to $ringtoneLabel."
         }
     }
 
@@ -192,13 +270,13 @@ fun NotificationsScreen(
                     Text(
                         text = when {
                             notificationsEnabled && scheduledCount > 0 ->
-                                "Renoko has $scheduledCount upcoming medicine or check-up ${if (scheduledCount == 1) "reminder" else "reminders"} scheduled on this phone and will notify you even when the app is closed."
+                                "Renoko has $scheduledCount upcoming medicine or check-up ${if (scheduledCount == 1) "reminder" else "reminders"} scheduled on this phone. It will ring and vibrate even when the app is closed."
                             notificationsEnabled ->
-                                "Renoko can notify you when it is time for a medicine or check-up, even when the app is closed."
+                                "Renoko will ring with your chosen ringtone and vibrate when it is time for a medicine or check-up, even when the app is closed."
                             permissionDeniedOnce ->
                                 "Notifications are blocked in your phone settings. Open phone settings and turn on notifications for Renoko."
                             else ->
-                                "Turn on notifications so Renoko can remind you for medicines and check-ups even when the app is closed."
+                                "Turn on notifications so Renoko can ring and vibrate for your medicines and check-ups even when the app is closed."
                         },
                         style = MaterialTheme.typography.bodyLarge,
                         color = cs.onSurfaceVariant
@@ -222,18 +300,70 @@ fun NotificationsScreen(
                         )
                     } else {
                         RenokoButton(
-                            label = "Send test notification",
+                            label = "Test medicine reminder",
                             icon = RenokoIcons.Bell,
                             block = true,
                             onClick = {
-                                val sent = RenokoReminderScheduler.showTestReminderNotification(context)
+                                val sent = RenokoReminderScheduler.showTestReminderNotification(
+                                    context = context,
+                                    kind = KIND_MEDICINE
+                                )
+                                testAlertActive = sent
                                 testNotice = if (sent) {
-                                    "Test reminder sent — check your notification shade."
+                                    "Test medicine alert ringing — tap Stop below or on the notification."
                                 } else {
                                     "Could not post notification. Check phone settings below."
                                 }
                             },
                             modifier = Modifier.testTag("notifications_test_button")
+                        )
+                        RenokoButton(
+                            label = "Test check-up reminder",
+                            icon = RenokoIcons.Calendar,
+                            variant = RenokoButtonStyle.OUTLINED,
+                            block = true,
+                            onClick = {
+                                val sent = RenokoReminderScheduler.showTestReminderNotification(
+                                    context = context,
+                                    kind = KIND_CHECKUP
+                                )
+                                testAlertActive = sent
+                                testNotice = if (sent) {
+                                    "Test check-up alert ringing — tap Stop below or on the notification."
+                                } else {
+                                    "Could not post notification. Check phone settings below."
+                                }
+                            },
+                            modifier = Modifier.testTag("notifications_test_checkup_button")
+                        )
+                        if (testAlertActive) {
+                            RenokoButton(
+                                label = "Stop test alert",
+                                icon = RenokoIcons.Stop,
+                                variant = RenokoButtonStyle.DANGER,
+                                block = true,
+                                onClick = {
+                                    RenokoReminderScheduler.stopTestReminderNotification(context)
+                                    testAlertActive = false
+                                    testNotice = "Test alert stopped."
+                                },
+                                modifier = Modifier.testTag("notifications_stop_test_button")
+                            )
+                        }
+                    }
+
+                    if (notificationsEnabled && !exactAlarmsAllowed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        RenokoBanner(
+                            text = "Allow exact reminder times so Android does not delay your medicine or check-up ringtone while your screen is locked.",
+                            kind = RenokoBannerKind.WARNING
+                        )
+                        RenokoButton(
+                            label = "Allow exact reminder times",
+                            icon = RenokoIcons.Clock,
+                            variant = RenokoButtonStyle.OUTLINED,
+                            block = true,
+                            onClick = { openExactAlarmSettings(context) },
+                            modifier = Modifier.testTag("notifications_exact_alarm_button")
                         )
                     }
 
@@ -255,18 +385,126 @@ fun NotificationsScreen(
             }
         }
 
-        item { SectionHeader("Which medicines remind you") }
+        item { SectionHeader("Ringtone & vibration") }
+
+        item {
+            RenokoCard(modifier = Modifier.testTag("notifications_sound_vibrate_card")) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    RenokoListRow(
+                        icon = RenokoIcons.Volume,
+                        title = "Reminder ringtone",
+                        subtitle = ringtoneLabel,
+                        showDivider = true,
+                        onClick = {
+                            runCatching {
+                                ringtonePickerLauncher.launch(buildRingtonePickerIntent(context))
+                            }.onFailure {
+                                openAppNotificationSettings(context)
+                            }
+                        },
+                        modifier = Modifier.testTag("notifications_ringtone_row")
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 64.dp)
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "Vibrate phone",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = cs.onSurface
+                            )
+                            Text(
+                                text = "Pulse vibration pattern when a medicine or check-up reminder rings",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = cs.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = alertSettings.vibrateEnabled,
+                            onCheckedChange = { enabled ->
+                                alertSettings = RenokoReminderScheduler.updateAlertSettings(
+                                    context = context,
+                                    vibrateEnabled = enabled
+                                )
+                            },
+                            modifier = Modifier.testTag("notifications_vibrate_switch")
+                        )
+                    }
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = cs.outlineVariant
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 64.dp)
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "Ring until dismissed",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = cs.onSurface
+                            )
+                            Text(
+                                text = "Keep playing ringtone and vibrating until you tap Stop, Snooze, or open it",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = cs.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = alertSettings.keepRingingUntilDismissed,
+                            onCheckedChange = { enabled ->
+                                alertSettings = RenokoReminderScheduler.updateAlertSettings(
+                                    context = context,
+                                    keepRingingUntilDismissed = enabled
+                                )
+                            },
+                            modifier = Modifier.testTag("notifications_keep_ringing_switch")
+                        )
+                    }
+                }
+            }
+        }
+
+        item { SectionHeader("Which reminders ring") }
 
         item {
             RenokoCard {
-                RenokoListRow(
-                    icon = RenokoIcons.Pill,
-                    title = "Medicines",
-                    subtitle = "Turn reminders on or off for each medicine",
-                    showDivider = false,
-                    onClick = onOpenMedicines,
-                    modifier = Modifier.testTag("notifications_medicines_row")
-                )
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    RenokoListRow(
+                        icon = RenokoIcons.Pill,
+                        title = "Medicines",
+                        subtitle = "Turn dose reminders on or off for each medicine",
+                        showDivider = true,
+                        onClick = onOpenMedicines,
+                        modifier = Modifier.testTag("notifications_medicines_row")
+                    )
+                    RenokoListRow(
+                        icon = RenokoIcons.Calendar,
+                        title = "Check-ups",
+                        subtitle = "Set reminder alerts before each doctor visit",
+                        showDivider = false,
+                        onClick = onOpenCheckups,
+                        modifier = Modifier.testTag("notifications_checkups_row")
+                    )
+                }
             }
         }
 
@@ -304,11 +542,11 @@ fun NotificationsScreen(
             }
         }
 
-        item { SectionHeader("Snooze") }
+        item { SectionHeader("Snooze & stop") }
 
         item {
             Text(
-                text = "When a reminder arrives, open it and tap Snooze to be reminded again 10 minutes later. Your scheduled dose time stays the same, and reminders automatically restore if your phone restarts.",
+                text = "When a reminder rings, tap Stop to silence it or Snooze 10 min right from the notification to be alerted again in 10 minutes. Your reminders automatically restore if your phone restarts.",
                 style = MaterialTheme.typography.bodyLarge,
                 color = cs.onSurfaceVariant
             )

@@ -60,6 +60,10 @@ import com.renoko.app.ui.components.RenokoListRow
 import com.renoko.app.ui.components.RenokoSparkline
 import com.renoko.app.ui.components.WeekSummarySheet
 import com.renoko.app.ui.components.shareDoctorSummary
+import com.renoko.app.data.BleWatchConnectionStatus
+import com.renoko.app.data.BleWatchUiState
+import com.renoko.app.data.DiscoveredBleWatch
+import com.renoko.app.ui.components.LiveBluetoothHeartRateCard
 import com.renoko.app.ui.components.smartwatchSummarySubtitle
 import com.renoko.app.ui.theme.LocalRenokoColors
 import com.renoko.app.viewmodel.RenokoUiState
@@ -92,6 +96,13 @@ fun VitalsScreen(
     onRefreshSmartwatchStatus: () -> Unit = {},
     onSmartwatchPermissionsResult: (Set<String>) -> Unit = {},
     onSyncSmartwatchVitals: () -> Unit = {},
+    bleWatchState: BleWatchUiState = BleWatchUiState(),
+    onRefreshBleStatus: () -> Unit = {},
+    onStartBleScan: () -> Unit = {},
+    onStopBleScan: () -> Unit = {},
+    onConnectBleWatch: (DiscoveredBleWatch) -> Unit = {},
+    onDisconnectBleWatch: () -> Unit = {},
+    onSaveLiveBleHeartRate: () -> Unit = {},
     onAskRenoko: (prompt: String) -> Unit,
     onAddBloodPressure: (systolic: Int, diastolic: Int, pulse: Int?, onDone: () -> Unit) -> Unit,
     onAddSingleVital: (type: String, value: Double, unit: String, onDone: () -> Unit) -> Unit
@@ -191,17 +202,17 @@ fun VitalsScreen(
             }
         }
 
-        // Smartwatch / Android Health Connect integration row
+        // Smartwatch / Android Health Connect + Bluetooth integration row
         item {
             RenokoCard {
                 RenokoListRow(
                     icon = RenokoIcons.Watch,
-                    title = if (smartwatchState.hasAnyPermission) {
+                    title = if (smartwatchState.hasAnyPermission || bleWatchState.connectionStatus != BleWatchConnectionStatus.IDLE) {
                         "Smartwatch & Health Connect"
                     } else {
                         "Connect a watch or health app"
                     },
-                    subtitle = smartwatchSummarySubtitle(smartwatchState),
+                    subtitle = smartwatchSummarySubtitle(smartwatchState, bleWatchState),
                     showDivider = smartwatchState.hasAnyPermission,
                     onClick = { showDevicesInfo = true },
                     modifier = Modifier.testTag("vitals_connect_watch_row")
@@ -218,6 +229,17 @@ fun VitalsScreen(
                         modifier = Modifier.testTag("vitals_quick_sync_watch_row")
                     )
                 }
+            }
+        }
+
+        if (bleWatchState.connectionStatus != BleWatchConnectionStatus.IDLE) {
+            item {
+                LiveBluetoothHeartRateCard(
+                    bleState = bleWatchState,
+                    onSaveReading = onSaveLiveBleHeartRate,
+                    onDisconnect = onDisconnectBleWatch,
+                    onSwitchToHealthConnect = { showDevicesInfo = true }
+                )
             }
         }
 
@@ -332,7 +354,14 @@ fun VitalsScreen(
             onRefreshStatus = onRefreshSmartwatchStatus,
             onPermissionsResult = onSmartwatchPermissionsResult,
             onSyncNow = onSyncSmartwatchVitals,
-            onDismiss = { showDevicesInfo = false }
+            onDismiss = { showDevicesInfo = false },
+            bleState = bleWatchState,
+            onRefreshBleStatus = onRefreshBleStatus,
+            onStartBleScan = onStartBleScan,
+            onStopBleScan = onStopBleScan,
+            onConnectBleWatch = onConnectBleWatch,
+            onDisconnectBleWatch = onDisconnectBleWatch,
+            onSaveLiveBleHeartRate = onSaveLiveBleHeartRate
         )
     }
 

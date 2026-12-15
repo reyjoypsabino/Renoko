@@ -37,6 +37,14 @@ import com.renoko.app.data.ScheduledDose
 import com.renoko.app.data.UserProfile
 import com.renoko.app.data.VitalRecord
 import com.renoko.app.data.stringsFor
+import android.app.NotificationManager
+import android.media.AudioAttributes
+import com.renoko.app.data.BleWatchConnectionStatus
+import com.renoko.app.data.BleWatchUiState
+import com.renoko.app.data.DiscoveredBleWatch
+import com.renoko.app.notifications.REMINDER_VIBRATION_PATTERN
+import com.renoko.app.notifications.RenokoReminderScheduler
+import com.renoko.app.ui.components.ConnectedDevicesSheet
 import com.renoko.app.ui.components.buildClinicsMapsIntents
 import com.renoko.app.ui.screens.AskScreen
 import com.renoko.app.ui.screens.HelpScreen
@@ -600,8 +608,9 @@ class RenokoUiCujRobolectricTest {
     }
 
     @Test
-    fun `notifications screen renders status lock screen privacy and medicines shortcut`() {
+    fun `notifications screen renders status ringtone vibration controls and shortcuts`() {
         var openedMedicines = false
+        var openedCheckups = false
         composeRule.setContent {
             CompositionLocalProvider(
                 LocalAppLanguage provides AppLanguage.EN,
@@ -611,6 +620,7 @@ class RenokoUiCujRobolectricTest {
                     NotificationsScreen(
                         onBack = {},
                         onOpenMedicines = { openedMedicines = true },
+                        onOpenCheckups = { openedCheckups = true },
                         onSyncRemindersNow = { 3 }
                     )
                 }
@@ -620,9 +630,123 @@ class RenokoUiCujRobolectricTest {
 
         composeRule.onNodeWithTag("notifications_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("notifications_status_card").assertIsDisplayed()
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("notifications_ringtone_row"))
+        composeRule.onNodeWithTag("notifications_ringtone_row").assertIsDisplayed()
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("notifications_vibrate_switch"))
+        composeRule.onNodeWithTag("notifications_vibrate_switch").assertIsDisplayed()
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("notifications_keep_ringing_switch"))
+        composeRule.onNodeWithTag("notifications_keep_ringing_switch").assertIsDisplayed()
         composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("notifications_medicines_row"))
         composeRule.onNodeWithTag("notifications_medicines_row").performClick()
         composeRule.waitForIdle()
-        assert(openedMedicines)
+        assertTrue(openedMedicines)
+
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("notifications_checkups_row"))
+        composeRule.onNodeWithTag("notifications_checkups_row").performClick()
+        composeRule.waitForIdle()
+        assertTrue(openedCheckups)
+    }
+
+    @Test
+    fun `reminder scheduler configures ringtone vibration channel and bumps version on change`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+        val initial = RenokoReminderScheduler.getAlertSettings(context)
+        assertTrue(initial.vibrateEnabled)
+        assertTrue(initial.keepRingingUntilDismissed)
+
+        RenokoReminderScheduler.ensureNotificationChannel(context)
+        val initialChannel = manager.getNotificationChannel(initial.activeChannelId)
+        assertEquals(NotificationManager.IMPORTANCE_HIGH, initialChannel.importance)
+        assertTrue(initialChannel.shouldVibrate())
+        assertEquals(REMINDER_VIBRATION_PATTERN.toList(), initialChannel.vibrationPattern?.toList())
+        assertEquals(AudioAttributes.USAGE_NOTIFICATION_RINGTONE, initialChannel.audioAttributes?.usage)
+
+        val updated = RenokoReminderScheduler.updateAlertSettings(
+            context = context,
+            ringtoneUri = "content://settings/system/alarm_alert",
+            vibrateEnabled = true,
+            keepRingingUntilDismissed = false
+        )
+        assertEquals(initial.channelVersion + 1, updated.channelVersion)
+        assertEquals("content://settings/system/alarm_alert", updated.ringtoneUri)
+        assertEquals(false, updated.keepRingingUntilDismissed)
+
+        val updatedChannel = manager.getNotificationChannel(updated.activeChannelId)
+        assertEquals("content://settings/system/alarm_alert", updatedChannel.sound?.toString())
+    }
+
+    @Test
+    fun `smartwatch hub supports Aolon setup guide live Bluetooth heart rate and watch reminders`() {
+        var savedLiveHr = false
+        val liveBleState = BleWatchUiState(
+            bleSupported = true,
+            bluetoothEnabled = true,
+            discoveredWatches = listOf(
+                DiscoveredBleWatch(
+                    name = "Aolon Curve",
+                    address = "AA:BB:CC:DD:EE:01",
+                    rssi = -58,
+                    isBonded = true,
+                    advertisesHeartRate = true
+                )
+            ),
+            connectionStatus = BleWatchConnectionStatus.CONNECTED_LIVE_HR,
+            connectedWatchName = "Aolon Curve",
+            connectedWatchAddress = "AA:BB:CC:DD:EE:01",
+            liveHeartRateBpm = 78,
+            batteryPercent = 86
+        )
+
+        composeRule.setContent {
+            CompositionLocalProvider(
+                LocalAppLanguage provides AppLanguage.EN,
+                LocalAppStrings provides stringsFor(AppLanguage.EN)
+            ) {
+                RenokoTheme(appearanceMode = AppearanceMode.LIGHT) {
+                    VitalsScreen(
+                        uiState = sampleUiState(),
+                        smartwatchState = SmartwatchSyncUiState(
+                            status = HealthConnectStatus(
+                                availability = HealthConnectAvailability.AVAILABLE,
+                                grantedPermissions = emptySet()
+                            )
+                        ),
+                        bleWatchState = liveBleState,
+                        onSaveLiveBleHeartRate = { savedLiveHr = true },
+                        onAskRenoko = {},
+                        onAddBloodPressure = { _, _, _, _ -> },
+                        onAddSingleVital = { _, _, _, _ -> }
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Live BLE heart-rate card appears directly on VitalsScreen when connected
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("ble_live_hr_card"))
+        composeRule.onNodeWithTag("ble_live_bpm_value").assertIsDisplayed()
+        composeRule.onNodeWithTag("ble_save_hr_button").performClick()
+        composeRule.waitForIdle()
+        assertTrue(savedLiveHr)
+
+        // Open smartwatch hub sheet and verify Aolon setup guide + Bluetooth + Watch alerts tabs
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("vitals_connect_watch_row"))
+        composeRule.onNodeWithTag("vitals_connect_watch_row").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("smartwatch_hub_tabs").assertIsDisplayed()
+        composeRule.onNodeWithTag("aolon_companion_guide_card").assertIsDisplayed()
+
+        composeRule.onNodeWithText("Bluetooth").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("watch_bluetooth_tab_content").assertIsDisplayed()
+        composeRule.onNodeWithTag("ble_scan_button").assertIsDisplayed()
+
+        composeRule.onNodeWithText("Watch alerts").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("watch_reminders_tab_content").assertIsDisplayed()
+        composeRule.onNodeWithTag("watch_test_reminder_button").assertIsDisplayed()
     }
 }

@@ -40,9 +40,11 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import android.app.TimePickerDialog
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -712,8 +714,9 @@ private fun AddMedicineDialog(
                 }
 
                 Text("Daily times", style = MaterialTheme.typography.labelLarge)
+                val displayedTimes = (presetTimes + selectedTimes).distinct().sorted()
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    presetTimes.forEach { t ->
+                    displayedTimes.forEach { t ->
                         val active = t in selectedTimes
                         FilterChip(
                             selected = active,
@@ -793,6 +796,16 @@ private fun AddMedicineDialog(
                         errorText = "Please enter the medicine name."
                         return@RenokoButton
                     }
+                    val pendingCustom = customTime.trim()
+                    if (pendingCustom.isNotEmpty()) {
+                        if (TIME_REGEX.matches(pendingCustom)) {
+                            if (pendingCustom !in selectedTimes) selectedTimes.add(pendingCustom)
+                            customTime = ""
+                        } else {
+                            errorText = "Use 24-hour HH:mm format, e.g. 07:30 or 19:00."
+                            return@RenokoButton
+                        }
+                    }
                     val validTimes = selectedTimes.filter { TIME_REGEX.matches(it) }.distinct().sorted()
                     if (validTimes.isEmpty()) {
                         errorText = "Choose at least one daily time."
@@ -831,17 +844,35 @@ private fun AddAppointmentDialog(
         reminder: String
     ) -> Unit
 ) {
+    val context = LocalContext.current
     var doctor by remember { mutableStateOf("") }
     var reason by remember { mutableStateOf("") }
     var place by remember { mutableStateOf("") }
     var daysFromNow by remember { mutableIntStateOf(1) }
-    var selectedHour by remember { mutableIntStateOf(10) }
+    var selectedHour by remember { mutableIntStateOf(9) }
+    var selectedMinute by remember { mutableIntStateOf(0) }
     var reminder by remember { mutableStateOf("1d") }
     var errorText by remember { mutableStateOf<String?>(null) }
 
-    val dayPresets = listOf(1 to "Tomorrow", 3 to "In 3 days", 7 to "Next week", 14 to "In 2 weeks")
+    val dayPresets = listOf(0 to "Today", 1 to "Tomorrow", 3 to "In 3 days", 7 to "Next week", 14 to "In 2 weeks")
     val hourPresets = listOf(9 to "9:00 AM", 11 to "11:00 AM", 14 to "2:00 PM", 16 to "4:00 PM")
-    val reminderOptions = listOf("1d" to "1 day before", "1h" to "1 hour before", "none" to "Off")
+    val reminderOptions = listOf(
+        "1d" to "1 day before",
+        "1h" to "1 hour before",
+        "30m" to "30 min before",
+        "15m" to "15 min before",
+        "none" to "Off"
+    )
+    val isPresetTime = selectedMinute == 0 && hourPresets.any { it.first == selectedHour }
+    val formattedSelectedTime = remember(selectedHour, selectedMinute) {
+        val h12 = when {
+            selectedHour == 0 -> 12
+            selectedHour > 12 -> selectedHour - 12
+            else -> selectedHour
+        }
+        val amPm = if (selectedHour < 12) "AM" else "PM"
+        String.format(Locale.US, "%d:%02d %s", h12, selectedMinute, amPm)
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -888,7 +919,22 @@ private fun AddAppointmentDialog(
                     dayPresets.forEach { (days, label) ->
                         FilterChip(
                             selected = daysFromNow == days,
-                            onClick = { daysFromNow = days },
+                            onClick = {
+                                daysFromNow = days
+                                errorText = null
+                                if (days == 0) {
+                                    // Default to 30 min ahead (clamped before midnight) and 15m reminder when switching to Today.
+                                    val nowTime = LocalTime.now()
+                                    val soon = if (nowTime.isAfter(LocalTime.of(23, 29))) {
+                                        LocalTime.of(23, 59)
+                                    } else {
+                                        nowTime.plusMinutes(30)
+                                    }
+                                    selectedHour = soon.hour
+                                    selectedMinute = soon.minute
+                                    if (reminder == "1d") reminder = "15m"
+                                }
+                            },
                             label = { Text(label) }
                         )
                     }
@@ -898,11 +944,35 @@ private fun AddAppointmentDialog(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     hourPresets.forEach { (hour, label) ->
                         FilterChip(
-                            selected = selectedHour == hour,
-                            onClick = { selectedHour = hour },
+                            selected = selectedMinute == 0 && selectedHour == hour,
+                            onClick = {
+                                selectedHour = hour
+                                selectedMinute = 0
+                                errorText = null
+                            },
                             label = { Text(label) }
                         )
                     }
+                    FilterChip(
+                        selected = !isPresetTime,
+                        onClick = {
+                            runCatching {
+                                TimePickerDialog(
+                                    context,
+                                    { _, h, m ->
+                                        selectedHour = h
+                                        selectedMinute = m
+                                        errorText = null
+                                    },
+                                    selectedHour,
+                                    selectedMinute,
+                                    false
+                                ).show()
+                            }
+                        },
+                        label = { Text(if (isPresetTime) "Custom time" else formattedSelectedTime) },
+                        modifier = Modifier.testTag("appointment_custom_time_chip")
+                    )
                 }
 
                 Text("Reminder", style = MaterialTheme.typography.labelLarge)
@@ -936,9 +1006,13 @@ private fun AddAppointmentDialog(
                     }
                     val targetDateTime = LocalDate.now()
                         .plusDays(daysFromNow.toLong())
-                        .atTime(LocalTime.of(selectedHour, 0))
+                        .atTime(LocalTime.of(selectedHour, selectedMinute))
                         .atZone(ZoneId.systemDefault())
                         .toInstant()
+                    if (targetDateTime.toEpochMilli() <= System.currentTimeMillis()) {
+                        errorText = "Choose a future time so your check-up reminder can ring."
+                        return@RenokoButton
+                    }
                     onSave(
                         trimmedDoctor,
                         reason.trim().ifEmpty { null },

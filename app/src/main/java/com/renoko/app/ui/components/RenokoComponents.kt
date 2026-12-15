@@ -87,6 +87,10 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import java.text.SimpleDateFormat
 import java.time.LocalDate
+import android.provider.Settings
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import java.time.ZoneId
 import java.util.Date
 import java.util.Locale
@@ -98,16 +102,61 @@ fun openEmergencyDialer(context: Context, phoneNumber: String) {
     runCatching { context.startActivity(intent) }
 }
 
+fun hasFineLocationPermission(context: Context): Boolean =
+    ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.ACCESS_FINE_LOCATION
+    ) == PackageManager.PERMISSION_GRANTED
+
 fun hasClinicLocationPermission(context: Context): Boolean {
     val coarse = ContextCompat.checkSelfPermission(
         context,
         Manifest.permission.ACCESS_COARSE_LOCATION
     ) == PackageManager.PERMISSION_GRANTED
-    val fine = ContextCompat.checkSelfPermission(
-        context,
-        Manifest.permission.ACCESS_FINE_LOCATION
-    ) == PackageManager.PERMISSION_GRANTED
-    return coarse || fine
+    return coarse || hasFineLocationPermission(context)
+}
+
+fun isDeviceLocationEnabled(context: Context): Boolean {
+    val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+        ?: return false
+    return runCatching { LocationManagerCompat.isLocationEnabled(locationManager) }.getOrDefault(false)
+}
+
+fun openLocationSettings(context: Context) {
+    val intent = Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    runCatching { context.startActivity(intent) }
+}
+
+fun openAppLocationSettings(context: Context) {
+    val intent = Intent(
+        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+        Uri.fromParts("package", context.packageName, null)
+    ).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    runCatching { context.startActivity(intent) }
+}
+
+private fun isValidCoordinates(location: Location): Boolean =
+    location.latitude.isFinite() && location.longitude.isFinite() &&
+        location.latitude in -90.0..90.0 && location.longitude in -180.0..180.0 &&
+        (location.latitude != 0.0 || location.longitude != 0.0)
+
+private fun locationAccuracyMeters(location: Location): Float =
+    if (location.hasAccuracy() && location.accuracy > 0f) location.accuracy else Float.MAX_VALUE
+
+private fun isBetterLocation(candidate: Location, currentBest: Location?): Boolean {
+    if (currentBest == null) return true
+    val candAcc = locationAccuracyMeters(candidate)
+    val bestAcc = locationAccuracyMeters(currentBest)
+    val timeDelta = candidate.time - currentBest.time
+    // Strongly prefer significantly newer fixes (> 2 min newer)
+    if (timeDelta > 120_000L) return true
+    if (timeDelta < -120_000L) return false
+    // Otherwise prefer higher precision (smaller accuracy radius)
+    return candAcc < bestAcc
 }
 
 @SuppressLint("MissingPermission")
@@ -115,55 +164,98 @@ suspend fun resolveCurrentDeviceLocation(context: Context): Location? {
     if (!hasClinicLocationPermission(context)) return null
     val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
         ?: return null
+    if (!isDeviceLocationEnabled(context)) return null
 
-    val candidateProviders = buildList {
+    val hasFine = hasFineLocationPermission(context)
+    val activeProviders = buildList {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             add(LocationManager.FUSED_PROVIDER)
         }
+        if (hasFine) {
+            add(LocationManager.GPS_PROVIDER)
+        }
         add(LocationManager.NETWORK_PROVIDER)
-        add(LocationManager.GPS_PROVIDER)
-        add(LocationManager.PASSIVE_PROVIDER)
-    }.distinct()
+    }.distinct().filter { provider ->
+        runCatching { locationManager.isProviderEnabled(provider) }.getOrDefault(false)
+    }
 
-    val bestLastKnown = candidateProviders
+    val cacheProviders = (activeProviders + LocationManager.PASSIVE_PROVIDER).distinct()
+    val now = System.currentTimeMillis()
+    val validCached = cacheProviders
         .mapNotNull { provider ->
             runCatching { locationManager.getLastKnownLocation(provider) }.getOrNull()
         }
-        .filter { it.latitude != 0.0 || it.longitude != 0.0 }
-        .maxByOrNull { it.time }
+        .filter { isValidCoordinates(it) }
 
-    val fiveMinutesMs = 5L * 60L * 1000L
-    if (bestLastKnown != null && (System.currentTimeMillis() - bestLastKnown.time) <= fiveMinutesMs) {
-        return bestLastKnown
+    // Return immediately only if we already have a very fresh (< 60s) and accurate (<= 150m) fix.
+    val immediateFreshCached = validCached
+        .filter { (now - it.time) in 0L..60_000L && locationAccuracyMeters(it) <= 150f }
+        .minByOrNull { locationAccuracyMeters(it) }
+    if (immediateFreshCached != null) {
+        return immediateFreshCached
     }
 
-    val activeProvider = candidateProviders.firstOrNull { provider ->
-        provider != LocationManager.PASSIVE_PROVIDER &&
-            runCatching { locationManager.isProviderEnabled(provider) }.getOrDefault(false)
-    }
-
-    val freshLocation = if (activeProvider != null) {
-        withTimeoutOrNull(3_000L) {
-            suspendCancellableCoroutine<Location?> { cont ->
-                val signal = CancellationSignal()
-                cont.invokeOnCancellation { signal.cancel() }
-                runCatching {
-                    LocationManagerCompat.getCurrentLocation(
-                        locationManager,
-                        activeProvider,
-                        signal,
-                        ContextCompat.getMainExecutor(context)
-                    ) { loc ->
-                        if (cont.isActive) cont.resume(loc)
+    // Race all enabled providers (FUSED, GPS, NETWORK) simultaneously so a stuck/coarse provider
+    // never prevents a precise live fix from arriving.
+    var freshBest: Location? = null
+    if (activeProviders.isNotEmpty()) {
+        withTimeoutOrNull(7_000L) {
+            coroutineScope {
+                val results = Channel<Location?>(capacity = activeProviders.size)
+                val jobs = activeProviders.map { provider ->
+                    launch {
+                        val loc = suspendCancellableCoroutine<Location?> { cont ->
+                            val signal = CancellationSignal()
+                            cont.invokeOnCancellation { signal.cancel() }
+                            runCatching {
+                                LocationManagerCompat.getCurrentLocation(
+                                    locationManager,
+                                    provider,
+                                    signal,
+                                    ContextCompat.getMainExecutor(context)
+                                ) { received ->
+                                    if (cont.isActive) cont.resume(received)
+                                }
+                            }.onFailure {
+                                if (cont.isActive) cont.resume(null)
+                            }
+                        }
+                        results.trySend(loc)
                     }
-                }.onFailure {
-                    if (cont.isActive) cont.resume(null)
+                }
+
+                var receivedCount = 0
+                try {
+                    while (receivedCount < activeProviders.size) {
+                        val waitMs = if (freshBest != null) 2_500L else 6_500L
+                        val next = withTimeoutOrNull(waitMs) { results.receive() } ?: break
+                        receivedCount++
+                        if (next != null && isValidCoordinates(next) && isBetterLocation(next, freshBest)) {
+                            freshBest = next
+                            // High-precision fix achieved — no need to keep waiting.
+                            if (locationAccuracyMeters(next) <= 100f) {
+                                break
+                            }
+                        }
+                    }
+                } finally {
+                    jobs.forEach { it.cancel() }
+                    results.close()
                 }
             }
         }
-    } else null
+    }
 
-    return freshLocation?.takeIf { it.latitude != 0.0 || it.longitude != 0.0 } ?: bestLastKnown
+    if (freshBest != null) {
+        return freshBest
+    }
+
+    // Fallback to cached location ONLY if reasonably recent (<= 30 min) and accurate (<= 2 km),
+    // so we never open Maps in a different city from an old cached fix.
+    val thirtyMinutesMs = 30L * 60L * 1000L
+    return validCached
+        .filter { (System.currentTimeMillis() - it.time) in 0L..thirtyMinutesMs && locationAccuracyMeters(it) <= 2_000f }
+        .minByOrNull { locationAccuracyMeters(it) }
 }
 
 fun buildClinicsMapsIntents(

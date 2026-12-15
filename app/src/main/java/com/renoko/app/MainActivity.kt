@@ -63,6 +63,7 @@ import com.renoko.app.data.AppLanguage
 import com.renoko.app.data.AppStrings
 import com.renoko.app.data.AppearanceMode
 import com.renoko.app.data.EmergencyDirectory
+import com.renoko.app.data.BleWatchManager
 import com.renoko.app.data.HealthConnectManager
 import com.renoko.app.data.LocalAppLanguage
 import com.renoko.app.data.LocalAppStrings
@@ -423,6 +424,7 @@ private fun AuthenticatedRenokoApp(
                     repository = RenokoFirestoreRepository(context.applicationContext),
                     aiRepository = RenokoAiRepository(),
                     healthConnectManager = HealthConnectManager(context.applicationContext),
+                    bleWatchManager = BleWatchManager(context.applicationContext),
                     defaultFirstName = defaultFirstName,
                     defaultRegion = localRegion,
                     initialLanguage = appLanguage,
@@ -452,6 +454,7 @@ private fun AuthenticatedRenokoApp(
     val chatMessages by viewModel.chatMessages.collectAsStateWithLifecycle()
     val isAiBusy by viewModel.isAiBusy.collectAsStateWithLifecycle()
     val smartwatchState by viewModel.smartwatchState.collectAsStateWithLifecycle()
+    val bleWatchState by viewModel.bleWatchState.collectAsStateWithLifecycle()
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
     val configuredUpdateRepo by viewModel.configuredUpdateRepo.collectAsStateWithLifecycle()
     val actionError by viewModel.actionError.collectAsStateWithLifecycle()
@@ -727,6 +730,12 @@ private fun AuthenticatedRenokoApp(
                         medsSegment = 0
                         activeTab = RenokoTab.MEDS
                     },
+                    onOpenCheckups = {
+                        showNotifications = false
+                        showProfile = false
+                        medsSegment = 1
+                        activeTab = RenokoTab.MEDS
+                    },
                     onSyncRemindersNow = {
                         RenokoReminderScheduler.syncReminders(
                             context = context,
@@ -752,6 +761,13 @@ private fun AuthenticatedRenokoApp(
                     onRefreshSmartwatchStatus = { viewModel.refreshSmartwatchStatus() },
                     onSmartwatchPermissionsResult = { viewModel.onHealthConnectPermissionsResult(it) },
                     onSyncSmartwatchVitals = { viewModel.syncSmartwatchVitals() },
+                    bleWatchState = bleWatchState,
+                    onRefreshBleStatus = { viewModel.refreshBleWatchStatus() },
+                    onStartBleScan = { viewModel.startBleWatchScan() },
+                    onStopBleScan = { viewModel.stopBleWatchScan() },
+                    onConnectBleWatch = { viewModel.connectBleWatch(it) },
+                    onDisconnectBleWatch = { viewModel.disconnectBleWatch() },
+                    onSaveLiveBleHeartRate = { viewModel.saveLiveBleHeartRate() },
                     updateState = updateState,
                     configuredUpdateRepo = configuredUpdateRepo,
                     onCheckForUpdates = { viewModel.checkForUpdates(manual = true) },
@@ -874,6 +890,13 @@ private fun AuthenticatedRenokoApp(
                         onRefreshSmartwatchStatus = { viewModel.refreshSmartwatchStatus() },
                         onSmartwatchPermissionsResult = { viewModel.onHealthConnectPermissionsResult(it) },
                         onSyncSmartwatchVitals = { viewModel.syncSmartwatchVitals() },
+                        bleWatchState = bleWatchState,
+                        onRefreshBleStatus = { viewModel.refreshBleWatchStatus() },
+                        onStartBleScan = { viewModel.startBleWatchScan() },
+                        onStopBleScan = { viewModel.stopBleWatchScan() },
+                        onConnectBleWatch = { viewModel.connectBleWatch(it) },
+                        onDisconnectBleWatch = { viewModel.disconnectBleWatch() },
+                        onSaveLiveBleHeartRate = { viewModel.saveLiveBleHeartRate() },
                         onAskRenoko = { prompt -> askRenokoFrom("Vitals", prompt) },
                         onAddBloodPressure = { sys, dia, pulse, onDone ->
                             viewModel.addBloodPressure(sys, dia, pulse, onDone)

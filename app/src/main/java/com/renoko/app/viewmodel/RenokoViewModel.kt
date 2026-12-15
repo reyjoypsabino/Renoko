@@ -16,9 +16,13 @@ import com.renoko.app.data.DoseRecord
 import com.renoko.app.data.DoseScheduler
 import com.renoko.app.data.DoseStatus
 import com.renoko.app.data.EmergencyInfo
+import com.renoko.app.data.BleWatchManager
+import com.renoko.app.data.BleWatchUiState
+import com.renoko.app.data.DiscoveredBleWatch
 import com.renoko.app.data.HealthConnectAvailability
 import com.renoko.app.data.HealthConnectManager
 import com.renoko.app.data.HealthConnectStatus
+import com.renoko.app.data.SyncedDeviceVital
 import com.renoko.app.data.HealthScopeGuard
 import com.renoko.app.data.LocalPrefsStore
 import com.renoko.app.data.MedicineRecord
@@ -105,6 +109,7 @@ class RenokoViewModel(
     private val repository: RenokoFirestoreRepository,
     private val aiRepository: RenokoAiRepository,
     private val healthConnectManager: HealthConnectManager,
+    private val bleWatchManager: BleWatchManager,
     defaultFirstName: String?,
     defaultRegion: String?,
     initialLanguage: AppLanguage = AppLanguage.EN,
@@ -132,6 +137,8 @@ class RenokoViewModel(
 
     private val _smartwatchState = MutableStateFlow(SmartwatchSyncUiState())
     val smartwatchState: StateFlow<SmartwatchSyncUiState> = _smartwatchState.asStateFlow()
+
+    val bleWatchState: StateFlow<BleWatchUiState> = bleWatchManager.state
 
     private val _configuredUpdateRepo = MutableStateFlow(resolveActiveUpdateRepo())
     val configuredUpdateRepo: StateFlow<String> = _configuredUpdateRepo.asStateFlow()
@@ -274,6 +281,7 @@ class RenokoViewModel(
     }
 
     fun refreshSmartwatchStatus(autoSyncIfConnected: Boolean = false) {
+        bleWatchManager.refreshAvailability()
         viewModelScope.launch {
             _smartwatchState.update { it.copy(isCheckingStatus = true) }
             val status = healthConnectManager.getStatus()
@@ -287,6 +295,55 @@ class RenokoViewModel(
                 syncSmartwatchVitals(silentIfNoNew = true)
             }
         }
+    }
+
+    fun refreshBleWatchStatus() = bleWatchManager.refreshAvailability()
+
+    fun startBleWatchScan() = bleWatchManager.startScan()
+
+    fun stopBleWatchScan() = bleWatchManager.stopScan()
+
+    fun connectBleWatch(watch: DiscoveredBleWatch) = bleWatchManager.connect(watch)
+
+    fun disconnectBleWatch() = bleWatchManager.disconnect()
+
+    fun saveLiveBleHeartRate() {
+        val snapshot = bleWatchState.value
+        val bpm = snapshot.liveHeartRateBpm ?: return
+        if (snapshot.isSavingReading) return
+        val watchName = snapshot.connectedWatchName?.trim()?.takeIf { it.isNotEmpty() } ?: "Smartwatch"
+        val nowMs = System.currentTimeMillis()
+        bleWatchManager.setSavingState(saving = true, error = null)
+        viewModelScope.launch {
+            val reading = SyncedDeviceVital(
+                docId = "ble_hr_${nowMs / 1000L}",
+                type = "heart-rate",
+                value = bpm.toDouble(),
+                unit = "bpm",
+                measuredAtEpochMs = nowMs,
+                sourceLabel = "$watchName (Bluetooth)"
+            )
+            val existingIds = uiState.value.vitals.map { it.id }.toSet()
+            repository.saveDeviceVitals(listOf(reading), existingIds)
+                .onSuccess {
+                    bleWatchManager.setSavingState(
+                        saving = false,
+                        message = "Saved $bpm bpm from $watchName to your Vitals.",
+                        error = null
+                    )
+                }
+                .onFailure { err ->
+                    bleWatchManager.setSavingState(
+                        saving = false,
+                        error = err.localizedMessage ?: "Could not save heart-rate reading."
+                    )
+                }
+        }
+    }
+
+    override fun onCleared() {
+        bleWatchManager.release()
+        super.onCleared()
     }
 
     fun onHealthConnectPermissionsResult(granted: Set<String>) {

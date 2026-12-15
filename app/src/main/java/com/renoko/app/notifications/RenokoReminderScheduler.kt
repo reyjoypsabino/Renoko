@@ -2,12 +2,16 @@ package com.renoko.app.notifications
 
 import android.Manifest
 import android.app.AlarmManager
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
 import android.util.Log
 import androidx.core.app.AlarmManagerCompat
@@ -23,7 +27,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.time.Instant
-import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -31,12 +34,24 @@ import java.time.format.DateTimeFormatter
 private const val TAG = "RenokoReminders"
 private const val PREFS_NAME = "renoko_reminder_alarms"
 private const val KEY_SCHEDULED_ALARMS = "scheduled_alarms_v1"
+private const val KEY_RINGTONE_URI = "reminder_ringtone_uri"
+private const val KEY_VIBRATE_ENABLED = "reminder_vibrate_enabled"
+private const val KEY_KEEP_RINGING = "reminder_keep_ringing"
+private const val KEY_CHANNEL_VERSION = "reminder_channel_version"
 
-const val REMINDER_CHANNEL_ID = "renoko_reminders"
+private const val LEGACY_REMINDER_CHANNEL_ID = "renoko_reminders"
+const val REMINDER_CHANNEL_PREFIX = "renoko_reminders_ring_v"
+const val REMINDER_CHANNEL_ID = "${REMINDER_CHANNEL_PREFIX}1"
+
+const val ACTION_FIRE_REMINDER = "com.renoko.app.ACTION_FIRE_REMINDER"
+const val ACTION_DISMISS_REMINDER = "com.renoko.app.ACTION_DISMISS_REMINDER"
+const val ACTION_SNOOZE_REMINDER = "com.renoko.app.ACTION_SNOOZE_REMINDER"
+
 const val EXTRA_REMINDER_ID = "renoko_reminder_id"
 const val EXTRA_REMINDER_KIND = "renoko_reminder_kind"
 const val EXTRA_REMINDER_REPEAT_DAILY = "renoko_reminder_repeat_daily"
 const val EXTRA_REMINDER_HHMM = "renoko_reminder_hhmm"
+const val EXTRA_NOTIFICATION_ID = "renoko_notification_id"
 const val EXTRA_OPEN_DESTINATION = "renoko_open_destination"
 
 const val DEST_TODAY = "today"
@@ -44,6 +59,8 @@ const val DEST_CHECKUPS = "checkups"
 
 const val KIND_MEDICINE = "medicine"
 const val KIND_CHECKUP = "checkup"
+
+val REMINDER_VIBRATION_PATTERN = longArrayOf(0L, 700L, 350L, 700L, 350L, 700L, 350L, 900L)
 
 @Serializable
 data class ScheduledReminderAlarm(
@@ -54,8 +71,22 @@ data class ScheduledReminderAlarm(
     val timeHhMm: String? = null
 )
 
+data class ReminderAlertSettings(
+    val ringtoneUri: String? = null,
+    val vibrateEnabled: Boolean = true,
+    val keepRingingUntilDismissed: Boolean = true,
+    val channelVersion: Int = 1
+) {
+    val activeChannelId: String
+        get() = "$REMINDER_CHANNEL_PREFIX$channelVersion"
+}
+
 /**
  * Native Android local reminder scheduler for Renoko.
+ *
+ * Uses a dedicated high-importance ringing & vibrating notification channel (with user-selectable
+ * phone ringtone, strong rhythmic vibration pattern, optional insistent ringing, and Stop/Snooze
+ * actions) plus AlarmManager alarm-clock scheduling for exact on-time medicine and check-up alerts.
  *
  * Privacy guarantee: notifications never include medicine names, doses, or clinician names
  * on the lock screen — only generic copy ("You have a medicine reminder" /
@@ -66,17 +97,104 @@ object RenokoReminderScheduler {
     private val json = Json { ignoreUnknownKeys = true }
     private val dateFormatter = DateTimeFormatter.ISO_LOCAL_DATE
 
-    fun ensureNotificationChannel(context: Context) {
+    fun getAlertSettings(context: Context): ReminderAlertSettings {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return ReminderAlertSettings(
+            ringtoneUri = prefs.getString(KEY_RINGTONE_URI, null)?.takeIf { it.isNotBlank() },
+            vibrateEnabled = prefs.getBoolean(KEY_VIBRATE_ENABLED, true),
+            keepRingingUntilDismissed = prefs.getBoolean(KEY_KEEP_RINGING, true),
+            channelVersion = prefs.getInt(KEY_CHANNEL_VERSION, 1).coerceAtLeast(1)
+        )
+    }
+
+    fun updateAlertSettings(
+        context: Context,
+        ringtoneUri: String? = getAlertSettings(context).ringtoneUri,
+        vibrateEnabled: Boolean = getAlertSettings(context).vibrateEnabled,
+        keepRingingUntilDismissed: Boolean = getAlertSettings(context).keepRingingUntilDismissed
+    ): ReminderAlertSettings {
+        val appContext = context.applicationContext
+        val current = getAlertSettings(appContext)
+        val channelChanged = current.ringtoneUri != ringtoneUri ||
+            current.vibrateEnabled != vibrateEnabled
+        val nextVersion = if (channelChanged) current.channelVersion + 1 else current.channelVersion
+
+        val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit()
+            .putString(KEY_RINGTONE_URI, ringtoneUri)
+            .putBoolean(KEY_VIBRATE_ENABLED, vibrateEnabled)
+            .putBoolean(KEY_KEEP_RINGING, keepRingingUntilDismissed)
+            .putInt(KEY_CHANNEL_VERSION, nextVersion)
+            .apply()
+
+        val updated = ReminderAlertSettings(
+            ringtoneUri = ringtoneUri?.takeIf { it.isNotBlank() },
+            vibrateEnabled = vibrateEnabled,
+            keepRingingUntilDismissed = keepRingingUntilDismissed,
+            channelVersion = nextVersion
+        )
+        ensureNotificationChannel(appContext, previousChannelId = if (channelChanged) current.activeChannelId else null)
+        return updated
+    }
+
+    fun resolveRingtoneUri(context: Context, settings: ReminderAlertSettings = getAlertSettings(context)): Uri? {
+        val custom = settings.ringtoneUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
+        if (custom != null) return custom
+        return runCatching {
+            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        }.getOrNull()
+    }
+
+    fun getRingtoneDisplayName(context: Context, settings: ReminderAlertSettings = getAlertSettings(context)): String {
+        val uri = resolveRingtoneUri(context, settings) ?: return "Phone default ringtone"
+        val title = runCatching {
+            RingtoneManager.getRingtone(context.applicationContext, uri)?.getTitle(context.applicationContext)
+        }.getOrNull()?.trim()
+        return when {
+            !title.isNullOrBlank() && settings.ringtoneUri == null -> "Default ringtone ($title)"
+            !title.isNullOrBlank() -> title
+            settings.ringtoneUri == null -> "Default phone ringtone"
+            else -> "Custom ringtone"
+        }
+    }
+
+    fun activeChannelId(context: Context): String = getAlertSettings(context).activeChannelId
+
+    fun ensureNotificationChannel(context: Context, previousChannelId: String? = null) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        val appContext = context.applicationContext
+        val manager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             ?: return
+
+        val settings = getAlertSettings(appContext)
+        val channelId = settings.activeChannelId
+
+        // Clean up legacy quiet channel and any superseded channel version so Android applies the new sound/vibration.
+        runCatching { manager.deleteNotificationChannel(LEGACY_REMINDER_CHANNEL_ID) }
+        if (!previousChannelId.isNullOrBlank() && previousChannelId != channelId) {
+            runCatching { manager.deleteNotificationChannel(previousChannelId) }
+        }
+
+        val ringtoneUri = resolveRingtoneUri(appContext, settings)
+        val audioAttributes = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+
         val channel = NotificationChannel(
-            REMINDER_CHANNEL_ID,
-            "Reminders",
+            channelId,
+            "Medicine & check-up alerts",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "Medicine dose and check-up reminders"
-            enableVibration(true)
+            description = "Ringtone and vibration alerts for medicine doses and doctor check-ups"
+            enableLights(true)
+            enableVibration(settings.vibrateEnabled)
+            if (settings.vibrateEnabled) {
+                vibrationPattern = REMINDER_VIBRATION_PATTERN
+            }
+            setSound(ringtoneUri, audioAttributes)
             lockscreenVisibility = NotificationCompat.VISIBILITY_PRIVATE
         }
         manager.createNotificationChannel(channel)
@@ -93,6 +211,13 @@ object RenokoReminderScheduler {
         } else {
             true
         }
+    }
+
+    fun canScheduleExactAlarms(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+            ?: return false
+        return runCatching { alarmManager.canScheduleExactAlarms() }.getOrDefault(false)
     }
 
     /**
@@ -167,15 +292,16 @@ object RenokoReminderScheduler {
             if (appt.id.isBlank()) continue
             val startsAtMillis = appt.startsAt?.toDate()?.time ?: continue
             val leadMillis = appointmentReminderLeadMillis(appt.reminder) ?: continue
-            val triggerMillis = startsAtMillis - leadMillis
-            if (triggerMillis > nowMillis) {
-                planned += ScheduledReminderAlarm(
-                    id = "appt_${appt.id}_${appt.reminder}",
-                    kind = KIND_CHECKUP,
-                    triggerAtMillis = triggerMillis,
-                    repeatDaily = false
-                )
-            }
+            if (startsAtMillis <= nowMillis) continue
+            val leadTriggerMillis = startsAtMillis - leadMillis
+            // If the lead time already elapsed (e.g. booked < 1h before visit), still alert at visit time.
+            val triggerMillis = if (leadTriggerMillis > nowMillis) leadTriggerMillis else startsAtMillis
+            planned += ScheduledReminderAlarm(
+                id = "appt_${appt.id}_${appt.reminder}",
+                kind = KIND_CHECKUP,
+                triggerAtMillis = triggerMillis,
+                repeatDaily = false
+            )
         }
 
         return planned.sortedBy { it.triggerAtMillis }
@@ -206,6 +332,8 @@ object RenokoReminderScheduler {
     ): Int {
         val appContext = context.applicationContext
         ensureNotificationChannel(appContext)
+        val preservedSnoozes = loadStoredAlarms(appContext)
+            .filter { it.id.startsWith("snooze_") && it.triggerAtMillis > nowMillis }
         cancelStoredAlarms(appContext)
 
         if (!hasNotificationPermission(appContext)) {
@@ -219,9 +347,12 @@ object RenokoReminderScheduler {
             appointments = appointments,
             nowMillis = nowMillis
         )
-        upcoming.forEach { scheduleSingleAlarm(appContext, it) }
-        saveStoredAlarms(appContext, upcoming)
-        return upcoming.size
+        val combined = (upcoming + preservedSnoozes)
+            .distinctBy { it.id }
+            .sortedBy { it.triggerAtMillis }
+        combined.forEach { scheduleSingleAlarm(appContext, it) }
+        saveStoredAlarms(appContext, combined)
+        return combined.size
     }
 
     /** Cancels every scheduled reminder alarm and clears local schedule storage (e.g. on sign-out). */
@@ -231,7 +362,7 @@ object RenokoReminderScheduler {
         saveStoredAlarms(appContext, emptyList())
     }
 
-    /** Re-registers all future alarms from local storage after device reboot or time change. */
+    /** Re-registers all future alarms from local storage after device reboot, update, or time change. */
     fun reschedulePersistedAlarms(context: Context, nowMillis: Long = System.currentTimeMillis()): Int {
         val appContext = context.applicationContext
         if (!hasNotificationPermission(appContext)) return 0
@@ -259,7 +390,8 @@ object RenokoReminderScheduler {
         val zoneId = ZoneId.systemDefault()
         val tomorrow = Instant.ofEpochMilli(nowMillis).atZone(zoneId).toLocalDate().plusDays(1)
         val nextTrigger = tomorrow.atTime(localTime).atZone(zoneId).toInstant().toEpochMilli()
-        val nextId = "${alarmId.substringBeforeLast("_")}_${tomorrow.format(dateFormatter)}_$timeHhMm"
+        val canonicalPrefix = extractMedicineAlarmPrefix(alarmId)
+        val nextId = "${canonicalPrefix}_${tomorrow.format(dateFormatter)}_$timeHhMm"
 
         val nextAlarm = ScheduledReminderAlarm(
             id = nextId,
@@ -269,10 +401,55 @@ object RenokoReminderScheduler {
             timeHhMm = timeHhMm
         )
         val appContext = context.applicationContext
+        val existingFuture = loadStoredAlarms(appContext)
+            .filter { it.triggerAtMillis > nowMillis && it.id != nextAlarm.id }
+        // Avoid scheduling a duplicate alarm if tomorrow's slot is already registered.
+        val alreadyScheduled = existingFuture.any {
+            it.kind == KIND_MEDICINE && it.triggerAtMillis == nextTrigger && it.timeHhMm == timeHhMm &&
+                extractMedicineAlarmPrefix(it.id) == canonicalPrefix
+        }
+        if (alreadyScheduled) return
+
         scheduleSingleAlarm(appContext, nextAlarm)
+        saveStoredAlarms(appContext, (existingFuture + nextAlarm).sortedBy { it.triggerAtMillis })
+    }
+
+    internal fun extractMedicineAlarmPrefix(alarmId: String): String {
+        // Canonical format: med_<medicineId>_<yyyy-MM-dd>_<HH:mm>
+        val withoutTime = alarmId.substringBeforeLast("_")
+        val withoutDate = withoutTime.substringBeforeLast("_")
+        return if (withoutDate.startsWith("med_") && withoutDate.length > 4) withoutDate else withoutTime
+    }
+
+    /** Schedules a quick 10-minute snooze alarm directly from a ringing notification action. */
+    fun scheduleQuickSnooze(
+        context: Context,
+        reminderId: String,
+        kind: String,
+        delayMinutes: Long = 10L,
+        nowMillis: Long = System.currentTimeMillis()
+    ) {
+        val appContext = context.applicationContext
+        if (!hasNotificationPermission(appContext)) return
+        ensureNotificationChannel(appContext)
+
+        val snoozeAlarm = ScheduledReminderAlarm(
+            id = "snooze_${kind}_${stableRequestCode(reminderId)}",
+            kind = kind,
+            triggerAtMillis = nowMillis + delayMinutes * 60_000L,
+            repeatDaily = false
+        )
+        scheduleSingleAlarm(appContext, snoozeAlarm)
         val updated = (loadStoredAlarms(appContext)
-            .filter { it.triggerAtMillis > nowMillis && it.id != nextAlarm.id }) + nextAlarm
+            .filter { it.triggerAtMillis > nowMillis && it.id != snoozeAlarm.id }) + snoozeAlarm
         saveStoredAlarms(appContext, updated)
+    }
+
+    fun dismissReminderNotification(context: Context, notificationId: Int) {
+        if (notificationId == 0) return
+        runCatching {
+            NotificationManagerCompat.from(context.applicationContext).cancel(notificationId)
+        }
     }
 
     fun showReminderNotification(
@@ -284,48 +461,97 @@ object RenokoReminderScheduler {
         if (!hasNotificationPermission(appContext)) return false
         ensureNotificationChannel(appContext)
 
+        val settings = getAlertSettings(appContext)
+        val channelId = settings.activeChannelId
+        val ringtoneUri = resolveRingtoneUri(appContext, settings)
+
         val isCheckup = kind == KIND_CHECKUP
         val destination = if (isCheckup) DEST_CHECKUPS else DEST_TODAY
+        val titleText = if (isCheckup) "Renoko · Check-up reminder" else "Renoko · Medicine reminder"
         val bodyText = if (isCheckup) {
             "You have an upcoming check-up reminder. Open Renoko to view details."
         } else {
-            "You have a medicine reminder. Open Renoko to see what is due."
+            "It is time for a medicine reminder. Open Renoko to see what is due."
         }
+
+        val notificationId = stableRequestCode(reminderId)
 
         val tapIntent = Intent(appContext, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra(EXTRA_OPEN_DESTINATION, destination)
         }
-        val requestCode = stableRequestCode("open_$reminderId")
         val contentIntent = PendingIntent.getActivity(
             appContext,
-            requestCode,
+            stableRequestCode("open_$reminderId"),
             tapIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val publicVersion = NotificationCompat.Builder(appContext, REMINDER_CHANNEL_ID)
+        val snoozeIntent = Intent(appContext, ReminderActionReceiver::class.java).apply {
+            action = ACTION_SNOOZE_REMINDER
+            putExtra(EXTRA_REMINDER_ID, reminderId)
+            putExtra(EXTRA_REMINDER_KIND, kind)
+            putExtra(EXTRA_NOTIFICATION_ID, notificationId)
+        }
+        val snoozePendingIntent = PendingIntent.getBroadcast(
+            appContext,
+            stableRequestCode("snooze_action_$reminderId"),
+            snoozeIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val dismissIntent = Intent(appContext, ReminderActionReceiver::class.java).apply {
+            action = ACTION_DISMISS_REMINDER
+            putExtra(EXTRA_NOTIFICATION_ID, notificationId)
+        }
+        val dismissPendingIntent = PendingIntent.getBroadcast(
+            appContext,
+            stableRequestCode("dismiss_action_$reminderId"),
+            dismissIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val publicVersion = NotificationCompat.Builder(appContext, channelId)
             .setSmallIcon(R.drawable.ic_stat_renoko)
             .setContentTitle("Renoko")
             .setContentText("You have a reminder")
             .build()
 
-        val notification = NotificationCompat.Builder(appContext, REMINDER_CHANNEL_ID)
+        val builder = NotificationCompat.Builder(appContext, channelId)
             .setSmallIcon(R.drawable.ic_stat_renoko)
-            .setContentTitle("Renoko")
+            .setContentTitle(titleText)
             .setContentText(bodyText)
             .setStyle(NotificationCompat.BigTextStyle().bigText(bodyText))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(publicVersion)
             .setAutoCancel(true)
-            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setOnlyAlertOnce(false)
+            .setDefaults(NotificationCompat.DEFAULT_LIGHTS)
             .setContentIntent(contentIntent)
-            .build()
+            .addAction(0, "Snooze 10 min", snoozePendingIntent)
+            .addAction(0, "Stop", dismissPendingIntent)
+            .extend(
+                NotificationCompat.WearableExtender()
+                    .addAction(NotificationCompat.Action.Builder(0, "Snooze 10 min", snoozePendingIntent).build())
+                    .addAction(NotificationCompat.Action.Builder(0, "Stop", dismissPendingIntent).build())
+            )
+
+        if (ringtoneUri != null) {
+            builder.setSound(ringtoneUri)
+        }
+        if (settings.vibrateEnabled) {
+            builder.setVibrate(REMINDER_VIBRATION_PATTERN)
+        }
+
+        val notification = builder.build()
+        if (settings.keepRingingUntilDismissed) {
+            notification.flags = notification.flags or Notification.FLAG_INSISTENT
+        }
 
         return try {
-            NotificationManagerCompat.from(appContext).notify(stableRequestCode(reminderId), notification)
+            NotificationManagerCompat.from(appContext).notify(notificationId, notification)
             true
         } catch (se: SecurityException) {
             Log.w(TAG, "Notification permission missing when posting reminder: ${se.message}")
@@ -333,25 +559,43 @@ object RenokoReminderScheduler {
         }
     }
 
-    fun showTestReminderNotification(context: Context): Boolean {
+    private const val TEST_REMINDER_ID = "renoko_test_reminder"
+
+    fun showTestReminderNotification(
+        context: Context,
+        kind: String = KIND_MEDICINE
+    ): Boolean {
+        stopTestReminderNotification(context)
         return showReminderNotification(
             context = context,
-            reminderId = "test_reminder_${System.currentTimeMillis()}",
-            kind = KIND_MEDICINE
+            reminderId = TEST_REMINDER_ID,
+            kind = kind
         )
+    }
+
+    fun stopTestReminderNotification(context: Context) {
+        dismissReminderNotification(context, stableRequestCode(TEST_REMINDER_ID))
     }
 
     private fun scheduleSingleAlarm(context: Context, alarm: ScheduledReminderAlarm) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
         val pendingIntent = buildAlarmPendingIntent(context, alarm)
         try {
-            val canUseExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
-                alarmManager.canScheduleExactAlarms()
-            if (canUseExact) {
-                AlarmManagerCompat.setExactAndAllowWhileIdle(
+            if (canScheduleExactAlarms(context)) {
+                val destination = if (alarm.kind == KIND_CHECKUP) DEST_CHECKUPS else DEST_TODAY
+                val showIntent = PendingIntent.getActivity(
+                    context,
+                    stableRequestCode("clock_show_${alarm.id}"),
+                    Intent(context, MainActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                        putExtra(EXTRA_OPEN_DESTINATION, destination)
+                    },
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                AlarmManagerCompat.setAlarmClock(
                     alarmManager,
-                    AlarmManager.RTC_WAKEUP,
                     alarm.triggerAtMillis,
+                    showIntent,
                     pendingIntent
                 )
             } else {
@@ -388,7 +632,7 @@ object RenokoReminderScheduler {
         alarm: ScheduledReminderAlarm
     ): PendingIntent {
         val intent = Intent(context, ReminderAlarmReceiver::class.java).apply {
-            action = "com.renoko.app.ACTION_FIRE_REMINDER"
+            action = ACTION_FIRE_REMINDER
             putExtra(EXTRA_REMINDER_ID, alarm.id)
             putExtra(EXTRA_REMINDER_KIND, alarm.kind)
             putExtra(EXTRA_REMINDER_REPEAT_DAILY, alarm.repeatDaily)

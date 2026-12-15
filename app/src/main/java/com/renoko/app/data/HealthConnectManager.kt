@@ -62,6 +62,20 @@ data class SyncedDeviceVital(
     val sourceLabel: String
 )
 
+data class WatchCompanionAppGuide(
+    val id: String,
+    val displayName: String,
+    val packageNames: List<String>,
+    val commonModels: String,
+    val healthConnectSteps: List<String>,
+    val watchNotificationSteps: List<String>
+)
+
+data class InstalledCompanionApp(
+    val guide: WatchCompanionAppGuide,
+    val installedPackageName: String
+)
+
 class HealthConnectManager(private val context: Context) {
 
     companion object {
@@ -130,6 +144,145 @@ class HealthConnectManager(private val context: Context) {
                     context.startActivity(webIntent)
                     true
                 }.getOrDefault(false)
+            }
+        }
+
+        val WATCH_COMPANION_GUIDES: List<WatchCompanionAppGuide> = listOf(
+            WatchCompanionAppGuide(
+                id = "dafit",
+                displayName = "Da Fit",
+                packageNames = listOf("com.crrepa.band.dafit"),
+                commonModels = "Aolon Curve, GTR, Tetra, Navi & many Aolon watches",
+                healthConnectSteps = listOf(
+                    "Open Da Fit and tap the Profile tab (bottom right).",
+                    "Tap Third-Party Integration (or Google Fit / Health Connect) and turn syncing ON.",
+                    "If Da Fit syncs to Google Fit, open Google Fit → Profile → Settings and turn on Sync Fit with Health Connect."
+                ),
+                watchNotificationSteps = listOf(
+                    "Open Da Fit and tap the Watch tab (bottom center).",
+                    "Tap Notifications → turn on Other Apps (or App Alerts).",
+                    "Scroll down and switch ON Renoko so medicine and check-up reminders buzz on your watch."
+                )
+            ),
+            WatchCompanionAppGuide(
+                id = "fitcloudpro",
+                displayName = "FitCloudPro",
+                packageNames = listOf("com.topstep.fitcloudpro"),
+                commonModels = "Aolon FitCloud & RT/GT series watches",
+                healthConnectSteps = listOf(
+                    "Open FitCloudPro and tap the Me tab.",
+                    "Tap Third-Party Access / Data Sharing and link Google Fit or Health Connect.",
+                    "Return to Renoko and tap Sync watch vitals now."
+                ),
+                watchNotificationSteps = listOf(
+                    "Open FitCloudPro and tap the Device tab.",
+                    "Tap Push Notifications → App Reminders.",
+                    "Find Renoko in the app list and turn it ON."
+                )
+            ),
+            WatchCompanionAppGuide(
+                id = "gloryfit",
+                displayName = "GloryFit",
+                packageNames = listOf("com.yc.gloryfit"),
+                commonModels = "Aolon & slim AMOLED fitness watches",
+                healthConnectSteps = listOf(
+                    "Open GloryFit and go to Profile (Me).",
+                    "Tap Third-Party Services → Google Fit and allow access.",
+                    "In Google Fit settings, turn on Sync Fit with Health Connect, then sync in Renoko."
+                ),
+                watchNotificationSteps = listOf(
+                    "Open GloryFit and tap Device → App Reminder.",
+                    "Grant Notification Access if prompted.",
+                    "Turn ON Renoko so reminders appear on your wrist."
+                )
+            ),
+            WatchCompanionAppGuide(
+                id = "aolon_veryfit",
+                displayName = "Aolon App / VeryFit",
+                packageNames = listOf("com.aolon.app", "com.aolon.fit", "com.veryfit.multi"),
+                commonModels = "Newer official Aolon & VeryFit watches",
+                healthConnectSteps = listOf(
+                    "Open the Aolon or VeryFit app → My / Settings.",
+                    "Open Data Sharing / Third-Party Apps and connect Health Connect or Google Fit.",
+                    "Return to Renoko and tap Sync watch vitals now."
+                ),
+                watchNotificationSteps = listOf(
+                    "Open the Aolon or VeryFit app → Device → Message Notifications.",
+                    "Turn on Allow Notifications and switch ON Renoko."
+                )
+            ),
+            WatchCompanionAppGuide(
+                id = "hband_rdfit",
+                displayName = "H Band / RDFit",
+                packageNames = listOf("com.veepoo.hband", "com.rd.fit"),
+                commonModels = "Blood-pressure & SpO2 budget smartwatches",
+                healthConnectSteps = listOf(
+                    "Open H Band or RDFit → Mine / Settings → Third-Party / Google Fit.",
+                    "Turn on Google Fit or Health Connect sync, then tap Sync watch vitals now in Renoko."
+                ),
+                watchNotificationSteps = listOf(
+                    "Open H Band or RDFit → Device → Message Push / App Alerts.",
+                    "Enable Renoko in the app notification list."
+                )
+            ),
+            WatchCompanionAppGuide(
+                id = "google_fit",
+                displayName = "Google Fit (Bridge)",
+                packageNames = listOf("com.google.android.apps.fitness"),
+                commonModels = "Bridges older watch apps into Android Health Connect",
+                healthConnectSteps = listOf(
+                    "Open Google Fit → Profile → Settings (gear icon).",
+                    "Turn ON Sync Fit with Health Connect and allow Heart rate, Blood pressure, SpO2, and Weight.",
+                    "Return to Renoko and tap Sync watch vitals now."
+                ),
+                watchNotificationSteps = listOf(
+                    "Enable Renoko under App Notifications inside your watch's pairing app (such as Da Fit, FitCloudPro, or GloryFit)."
+                )
+            )
+        )
+
+        fun detectInstalledCompanionApps(context: Context): List<InstalledCompanionApp> {
+            val pm = context.packageManager
+            return WATCH_COMPANION_GUIDES.mapNotNull { guide ->
+                val foundPkg = guide.packageNames.firstOrNull { pkg ->
+                    runCatching { pm.getPackageInfo(pkg, 0) }.isSuccess
+                }
+                foundPkg?.let { InstalledCompanionApp(guide = guide, installedPackageName = it) }
+            }
+        }
+
+        fun openCompanionApp(context: Context, packageName: String): Boolean {
+            val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName)?.apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            } ?: return false
+            return runCatching {
+                context.startActivity(launchIntent)
+                true
+            }.getOrDefault(false)
+        }
+
+        internal fun friendlySourceNameForPackage(packageName: String): String {
+            val pkg = packageName.lowercase()
+            return when {
+                "dafit" in pkg || "crrepa" in pkg -> "Aolon / Da Fit"
+                "fitcloudpro" in pkg || "topstep" in pkg -> "Aolon / FitCloudPro"
+                "gloryfit" in pkg -> "Aolon / GloryFit"
+                "aolon" in pkg -> "Aolon Watch"
+                "veryfit" in pkg -> "VeryFit Watch"
+                "hband" in pkg || "veepoo" in pkg -> "H Band Watch"
+                "rd.fit" in pkg || "rdfit" in pkg -> "RDFit Watch"
+                "shealth" in pkg || "samsung" in pkg -> "Samsung Health"
+                "fitbit" in pkg -> "Fitbit"
+                "garmin" in pkg -> "Garmin Connect"
+                "google.android.apps.fitness" in pkg -> "Google Fit"
+                "withings" in pkg -> "Withings"
+                "omron" in pkg -> "OMRON Connect"
+                "huawei" in pkg -> "Huawei Health"
+                "xiaomi" in pkg || "zepp" in pkg || "mi.health" in pkg -> "Mi Fitness / Zepp"
+                "polar" in pkg -> "Polar Flow"
+                "oura" in pkg -> "Oura"
+                "whoop" in pkg -> "WHOOP"
+                else -> "Smartwatch (Health Connect)"
             }
         }
     }
@@ -389,21 +542,6 @@ class HealthConnectManager(private val context: Context) {
         }
         if (combinedDevice.isNotEmpty()) return combinedDevice.take(60)
 
-        val pkg = metadata.dataOrigin.packageName.lowercase()
-        val friendlyApp = when {
-            "shealth" in pkg || "samsung" in pkg -> "Samsung Health"
-            "fitbit" in pkg -> "Fitbit"
-            "garmin" in pkg -> "Garmin Connect"
-            "google.android.apps.fitness" in pkg -> "Google Fit"
-            "withings" in pkg -> "Withings"
-            "omron" in pkg -> "OMRON Connect"
-            "huawei" in pkg -> "Huawei Health"
-            "xiaomi" in pkg || "zepp" in pkg || "mi.health" in pkg -> "Mi Fitness / Zepp"
-            "polar" in pkg -> "Polar Flow"
-            "oura" in pkg -> "Oura"
-            "whoop" in pkg -> "WHOOP"
-            else -> "Smartwatch (Health Connect)"
-        }
-        return friendlyApp.take(60)
+        return friendlySourceNameForPackage(metadata.dataOrigin.packageName).take(60)
     }
 }

@@ -84,8 +84,14 @@ import com.renoko.app.ui.components.RenokoTextField
 import com.renoko.app.ui.components.SectionHeader
 import com.renoko.app.ui.components.appUpdateSummarySubtitle
 import com.renoko.app.ui.components.hasClinicLocationPermission
+import com.renoko.app.ui.components.hasFineLocationPermission
+import com.renoko.app.ui.components.isDeviceLocationEnabled
+import com.renoko.app.ui.components.openAppLocationSettings
 import com.renoko.app.ui.components.openClinicsInMaps
+import com.renoko.app.ui.components.openLocationSettings
 import com.renoko.app.ui.components.resolveCurrentDeviceLocation
+import com.renoko.app.data.BleWatchUiState
+import com.renoko.app.data.DiscoveredBleWatch
 import com.renoko.app.ui.components.smartwatchSummarySubtitle
 import com.renoko.app.ui.theme.LocalRenokoColors
 import com.renoko.app.viewmodel.RenokoUiState
@@ -179,19 +185,35 @@ fun HelpScreen(
     val scope = rememberCoroutineScope()
     var expandedGuideId by remember { mutableStateOf<String?>(null) }
     var isLocatingClinics by remember { mutableStateOf(false) }
+    var locationIssueKind by remember { mutableStateOf<String?>(null) } // "permission", "gps_off", "no_fix"
+    var askedPreciseThisSession by remember { mutableStateOf(false) }
 
     fun launchClinicsWithLocation() {
         if (isLocatingClinics) return
+        if (!hasClinicLocationPermission(context)) {
+            locationIssueKind = "permission"
+            return
+        }
+        if (!isDeviceLocationEnabled(context)) {
+            locationIssueKind = "gps_off"
+            return
+        }
+        locationIssueKind = null
         isLocatingClinics = true
         scope.launch {
             try {
                 val loc = resolveCurrentDeviceLocation(context)
-                openClinicsInMaps(
-                    context = context,
-                    latitude = loc?.latitude,
-                    longitude = loc?.longitude,
-                    regionName = regionName
-                )
+                if (loc != null) {
+                    locationIssueKind = null
+                    openClinicsInMaps(
+                        context = context,
+                        latitude = loc.latitude,
+                        longitude = loc.longitude,
+                        regionName = regionName
+                    )
+                } else {
+                    locationIssueKind = "no_fix"
+                }
             } finally {
                 isLocatingClinics = false
             }
@@ -199,8 +221,9 @@ fun HelpScreen(
     }
 
     val locationPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
+        contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { _ ->
+        askedPreciseThisSession = true
         launchClinicsWithLocation()
     }
 
@@ -336,23 +359,93 @@ fun HelpScreen(
         }
 
         item {
-            RenokoListRow(
-                icon = RenokoIcons.Clinic,
-                title = "Clinics near me",
-                subtitle = if (isLocatingClinics) {
-                    "Finding your location…"
-                } else {
-                    "Uses your location in Google Maps"
-                },
-                onClick = {
-                    if (hasClinicLocationPermission(context)) {
-                        launchClinicsWithLocation()
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                RenokoListRow(
+                    icon = RenokoIcons.Clinic,
+                    title = "Clinics near me",
+                    subtitle = if (isLocatingClinics) {
+                        "Getting your exact location…"
                     } else {
-                        locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                        "Uses your current GPS location in Google Maps"
+                    },
+                    onClick = {
+                        if (isLocatingClinics) return@RenokoListRow
+                        val hasAny = hasClinicLocationPermission(context)
+                        val hasFine = hasFineLocationPermission(context)
+                        if (hasFine || (hasAny && askedPreciseThisSession)) {
+                            launchClinicsWithLocation()
+                        } else {
+                            locationPermissionLauncher.launch(
+                                arrayOf(
+                                    Manifest.permission.ACCESS_FINE_LOCATION,
+                                    Manifest.permission.ACCESS_COARSE_LOCATION
+                                )
+                            )
+                        }
+                    },
+                    modifier = Modifier.testTag("clinics_near_me_card")
+                )
+
+                val issue = locationIssueKind
+                if (issue != null) {
+                    val issueText = when (issue) {
+                        "gps_off" -> "Phone Location (GPS) is turned off. Turn on Location so Google Maps opens in your current area."
+                        "permission" -> "Location permission is off. Allow Precise location for Renoko so Maps searches your exact city."
+                        else -> "Could not get a fresh GPS fix right now. Make sure Location is on and try again, or open Maps directly."
                     }
-                },
-                modifier = Modifier.testTag("clinics_near_me_card")
-            )
+                    RenokoCard {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = issueText,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                RenokoButton(
+                                    label = when (issue) {
+                                        "gps_off" -> "Turn on Location"
+                                        "permission" -> "Open settings"
+                                        else -> "Try again"
+                                    },
+                                    onClick = {
+                                        when (issue) {
+                                            "gps_off" -> openLocationSettings(context)
+                                            "permission" -> openAppLocationSettings(context)
+                                            else -> launchClinicsWithLocation()
+                                        }
+                                    },
+                                    variant = RenokoButtonStyle.PRIMARY,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("clinics_location_fix_button")
+                                )
+                                RenokoButton(
+                                    label = "Open Maps",
+                                    onClick = {
+                                        locationIssueKind = null
+                                        openClinicsInMaps(
+                                            context = context,
+                                            latitude = null,
+                                            longitude = null,
+                                            regionName = regionName
+                                        )
+                                    },
+                                    variant = RenokoButtonStyle.OUTLINED,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("clinics_open_maps_anyway_button")
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         item {
@@ -436,6 +529,13 @@ fun ProfileScreen(
     onRefreshSmartwatchStatus: () -> Unit = {},
     onSmartwatchPermissionsResult: (Set<String>) -> Unit = {},
     onSyncSmartwatchVitals: () -> Unit = {},
+    bleWatchState: BleWatchUiState = BleWatchUiState(),
+    onRefreshBleStatus: () -> Unit = {},
+    onStartBleScan: () -> Unit = {},
+    onStopBleScan: () -> Unit = {},
+    onConnectBleWatch: (DiscoveredBleWatch) -> Unit = {},
+    onDisconnectBleWatch: () -> Unit = {},
+    onSaveLiveBleHeartRate: () -> Unit = {},
     updateState: AppUpdateUiState = AppUpdateUiState.Idle,
     configuredUpdateRepo: String = "",
     onCheckForUpdates: () -> Unit = {},
@@ -635,7 +735,7 @@ fun ProfileScreen(
                 RenokoListRow(
                     icon = RenokoIcons.Watch,
                     title = "Connected devices",
-                    subtitle = smartwatchSummarySubtitle(smartwatchState),
+                    subtitle = smartwatchSummarySubtitle(smartwatchState, bleWatchState),
                     showDivider = false,
                     onClick = { showConnectedDevices = true },
                     modifier = Modifier.testTag("profile_connected_devices_row")
@@ -849,7 +949,14 @@ fun ProfileScreen(
             onRefreshStatus = onRefreshSmartwatchStatus,
             onPermissionsResult = onSmartwatchPermissionsResult,
             onSyncNow = onSyncSmartwatchVitals,
-            onDismiss = { showConnectedDevices = false }
+            onDismiss = { showConnectedDevices = false },
+            bleState = bleWatchState,
+            onRefreshBleStatus = onRefreshBleStatus,
+            onStartBleScan = onStartBleScan,
+            onStopBleScan = onStopBleScan,
+            onConnectBleWatch = onConnectBleWatch,
+            onDisconnectBleWatch = onDisconnectBleWatch,
+            onSaveLiveBleHeartRate = onSaveLiveBleHeartRate
         )
     }
 
